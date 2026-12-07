@@ -1,5 +1,6 @@
 import { sanitizeRichHtml } from "@/lib/content"
 import { createClient } from "@/lib/supabase/server"
+import { createServiceClient } from "@/lib/supabase/service"
 
 const HTML_MAX = 100_000
 
@@ -29,8 +30,8 @@ export async function storeBoardTemplate(
 ) {
   const cleaned = cleanStoredHtml(html)
   if (!cleaned) return
-  const supabase = await createClient()
-  await supabase.from("ai_board_templates").upsert(
+  // 쓰기는 서비스 롤로만 한다(DB가 회원 쓰기를 막음). 호출부(generateBoardTemplate)가 글쓰기 권한을 먼저 확인한다.
+  await createServiceClient().from("ai_board_templates").upsert(
     {
       board_id: boardId,
       template_id: templateId,

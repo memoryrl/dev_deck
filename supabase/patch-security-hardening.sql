@@ -9,6 +9,7 @@
 --  5) 스토리지: 첨부 업로드는 관리자만, 형식·용량 제한, 파일 목록 조회 차단
 --  6) 서버리스에서도 유지되는 레이트리밋(rate_limit_hit)
 --  7) 앞으로 만드는 함수는 기본적으로 PUBLIC 이 실행하지 못하게
+--  8) anon 의 테이블 쓰기 권한 회수(RLS 가 꺼지는 실수에도 익명이 쓰지 못하게)
 
 -- ---------------------------------------------------------------------------
 -- 1) 관리자 = 고정된 사용자 UUID
@@ -282,5 +283,12 @@ GRANT EXECUTE ON FUNCTION devdeck.rate_limit_hit(TEXT, INT, INT) TO service_role
 --    필요한 함수에만 GRANT EXECUTE ... 를 명시한다.
 -- ---------------------------------------------------------------------------
 ALTER DEFAULT PRIVILEGES IN SCHEMA devdeck REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+-- ---------------------------------------------------------------------------
+-- 8) Supabase 는 새 테이블에 anon 쓰기 권한을 기본으로 준다. 지금은 RLS 정책이 막지만, RLS 를 빠뜨린
+--    테이블이 하나라도 생기면 곧장 열린다. 비회원 쓰기는 전부 서버(서비스 롤)가 하므로 회수해도 기능은 같다.
+-- ---------------------------------------------------------------------------
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA devdeck FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA devdeck REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLES FROM anon;
 
 NOTIFY pgrst, 'reload schema';

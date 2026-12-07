@@ -19,8 +19,9 @@ export async function GET() {
   try {
     return NextResponse.json(await pollNotifications(), { headers: NO_STORE })
   } catch (error) {
+    console.error("[notifications] poll_failed", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "poll_failed" },
+      { error: "poll_failed" },
       { status: 500, headers: NO_STORE }
     )
   }

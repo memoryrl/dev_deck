@@ -19,16 +19,11 @@ CREATE POLICY ai_board_templates_select ON devdeck.ai_board_templates
   FOR SELECT TO authenticated
   USING (true);
 
+-- 쓰기는 서버(서비스 롤)만 한다. 회원에게 INSERT/UPDATE 를 열어 두면 anon key + 자기 토큰으로
+-- REST 를 직접 불러 아무 게시판의 양식이나 덮어쓸 수 있다(글쓰기 권한 검사를 건너뛴다).
 DROP POLICY IF EXISTS ai_board_templates_insert ON devdeck.ai_board_templates;
-CREATE POLICY ai_board_templates_insert ON devdeck.ai_board_templates
-  FOR INSERT TO authenticated
-  WITH CHECK (true);
-
 DROP POLICY IF EXISTS ai_board_templates_update ON devdeck.ai_board_templates;
-CREATE POLICY ai_board_templates_update ON devdeck.ai_board_templates
-  FOR UPDATE TO authenticated
-  USING (true)
-  WITH CHECK (true);
 
 REVOKE ALL ON TABLE devdeck.ai_board_templates FROM anon, authenticated, PUBLIC;
-GRANT SELECT, INSERT, UPDATE ON TABLE devdeck.ai_board_templates TO authenticated, service_role;
+GRANT SELECT ON TABLE devdeck.ai_board_templates TO authenticated;
+GRANT ALL ON TABLE devdeck.ai_board_templates TO service_role;

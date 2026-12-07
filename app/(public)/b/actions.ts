@@ -91,7 +91,10 @@ export async function savePublicPost(formData: FormData) {
     error = inserted.error
     savedId = inserted.data?.id ?? ""
   }
-  if (error) return { ok: false as const, error: error.message }
+  if (error) {
+    console.error("[board] save failed", error)
+    return { ok: false as const, error: "글을 저장하지 못했습니다. 잠시 후 다시 시도해주세요." }
+  }
 
   if (
     savedId &&
@@ -117,7 +120,10 @@ export async function removePublicPost(id: string, boardId: string) {
     query = query.eq("user_id", allowed.user.id)
   }
   const { error } = await query
-  if (error) return { ok: false as const, error: error.message }
+  if (error) {
+    console.error("[board] delete failed", error)
+    return { ok: false as const, error: "글을 삭제하지 못했습니다. 잠시 후 다시 시도해주세요." }
+  }
   revalidatePath(boardPath(allowed.board.slug))
   revalidatePath("/")
   return { ok: true as const }

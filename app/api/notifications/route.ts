@@ -21,8 +21,9 @@ export async function GET(request: Request) {
     const items = await listNotifications({ unreadOnly: params.get("filter") === "unread", limit })
     return NextResponse.json({ items }, { headers: NO_STORE })
   } catch (error) {
+    console.error("[notifications] list_failed", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "list_failed" },
+      { error: "list_failed" },
       { status: 500, headers: NO_STORE }
     )
   }

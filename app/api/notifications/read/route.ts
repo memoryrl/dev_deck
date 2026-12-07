@@ -30,8 +30,9 @@ export async function POST(request: Request) {
     await markNotificationsRead({ id })
     return NextResponse.json({ ok: true })
   } catch (error) {
+    console.error("[notifications] read_failed", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "read_failed" },
+      { error: "read_failed" },
       { status: 500 }
     )
   }
