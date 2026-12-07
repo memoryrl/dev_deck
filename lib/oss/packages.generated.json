@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28",
+  "generatedAt": "2026-12-07",
   "frontend": [
     {
       "name": "@base-ui/react",
@@ -164,11 +164,6 @@
     {
       "name": "rehype-sanitize",
       "version": "6.0.0",
-      "license": "MIT"
-    },
-    {
-      "name": "shadcn",
-      "version": "4.23.1",
       "license": "MIT"
     },
     {
