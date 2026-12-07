@@ -80,6 +80,7 @@
     "zod": "^4.6.6",
     "systeminformation": "^5.33.16",
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "cross-spawn": "^7.1.2",
     "minimatch@3": {
       "brace-expansion": "1.1.21"
     }
