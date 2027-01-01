@@ -153,7 +153,7 @@ function poseTarget(pose: RobotPose, kind: DeskKind, t: number, typing: number, 
   if (kind === "games") {
     return { armL: [0.72, -0.18, 0.95], armR: [0.72, -0.18, 0.95], legL, legR, headYaw: restHead, headPitch: 0.04, lean: 0.03 }
   }
-  const tap = typing * Math.sin(t * 16) * 0.07
+  const tap = typing * Math.sin(t * 16) * 0.11
   return { armL: [0.85 + tap, 0.02, 0.62], armR: [0.85 - tap, 0.02, 0.62], legL, legR, headYaw: restHead, headPitch: 0.03, lean: 0.05 }
 }
 
@@ -197,10 +197,10 @@ export function OfficeRobot({
   useFrame(({ clock }, rawDelta) => {
     const t = clock.elapsedTime
     const delta = Math.min(rawDelta, 0.05)
-    // 한 번에 한 로봇만: 11초 주기를 순번대로 나눠 앞쪽 1.6초만 타이핑하고, 그 직전에 눈을 깜빡인다
-    const cycle = (t + phase * 2.75) % 11
-    const typing = !calm && cycle < 1.6 ? Math.sin((cycle / 1.6) * Math.PI) : 0
-    const blink = !calm && cycle > 10.7 && cycle < 10.86 ? 0.1 : 1
+    // 순번을 엇갈려 타이핑하고, 몇 초마다 한 번씩 눈을 깜빡인다
+    const cycle = (t + phase * 1.6) % 6.4
+    const typing = !calm && cycle < 2.1 ? Math.sin((cycle / 2.1) * Math.PI) : 0
+    const blink = !calm && (t * 0.65 + phase * 0.9) % 3.6 > 3.48 ? 0.12 : 1
 
     const target = poseTarget(pose, kind, calm ? 0 : t, focused ? 0 : typing, REST_HEAD)
     if (pose === "sit" && focused) {
@@ -215,6 +215,11 @@ export function OfficeRobot({
       // 위에서 내려다보는 관객과 눈을 맞추도록 살짝 올려다본다
       target.headPitch = -0.16
     }
+    // 앉아 일할 때도 숨 쉬듯 고개를 천천히 돌린다
+    if (!calm && (pose === "sit" || pose === "point") && lookYaw?.current == null) {
+      target.headYaw += Math.sin(t * 0.42 + phase * 1.15) * 0.16
+      target.headPitch += Math.sin(t * 0.58 + phase) * 0.06
+    }
 
     const snap = !settled.current
     settled.current = true
@@ -222,7 +227,10 @@ export function OfficeRobot({
     const to = (current: number, next: number) =>
       snap ? next : MathUtils.damp(current, next, cyclic ? 26 : 12, delta)
 
-    if (body.current) body.current.rotation.x = to(body.current.rotation.x, -target.lean)
+    if (body.current) {
+      body.current.rotation.x = to(body.current.rotation.x, -target.lean)
+      body.current.position.y = HIP_Y + (!calm && pose !== "walk" && pose !== "run" ? Math.sin(t * 1.35 + phase) * 0.03 : 0)
+    }
     if (head.current) {
       head.current.rotation.y = to(head.current.rotation.y, target.headYaw)
       head.current.rotation.x = to(head.current.rotation.x, -target.headPitch)

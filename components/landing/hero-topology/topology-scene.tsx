@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefOb
 import { useFrame, useThree } from "@react-three/fiber"
 import { OrbitControls } from "@react-three/drei"
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib"
-import { MathUtils, PMREMGenerator, Vector3, type OrthographicCamera } from "three"
+import { MathUtils, PMREMGenerator, Vector3, type OrthographicCamera, type PointLight } from "three"
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
 import { Canvas } from "@/components/three/canvas"
 import { OfficeDesk } from "@/components/landing/hero-topology/office-desk"
@@ -250,7 +250,7 @@ function LabelProjector({ layout, labels }: { layout: OfficeLayout; labels: Muta
   return null
 }
 
-function Lights({ dark, layout, moving }: { dark: boolean; layout: OfficeLayout; moving: boolean }) {
+function Lights({ dark, layout, moving, calm }: { dark: boolean; layout: OfficeLayout; moving: boolean; calm: boolean }) {
   const gl = useThree((state) => state.gl)
   const scene = useThree((state) => state.scene)
   useEffect(() => {
@@ -267,13 +267,21 @@ function Lights({ dark, layout, moving }: { dark: boolean; layout: OfficeLayout;
     scene.environmentIntensity = dark ? 0.07 : 0.3
   }, [scene, dark])
 
-  // 가구 그림자는 처음 몇 프레임만 굽고 고정한다. 로봇이 걸어 나갈 때만 매 프레임 갱신한다
+  // 가구 그림자는 처음 몇 프레임만 굽고, 대기 움직임이 있으면 청소기·화분에 맞춰 계속 갱신한다
   const baked = useRef(0)
+  const lampRefs = useRef<(PointLight | null)[]>([])
   useEffect(() => {
-    gl.shadowMap.autoUpdate = moving
+    gl.shadowMap.autoUpdate = moving || !calm
     baked.current = 0
-  }, [gl, moving, layout])
-  useFrame(() => {
+  }, [calm, gl, moving, layout])
+  useFrame(({ clock }) => {
+    if (!calm) {
+      lampRefs.current.forEach((lamp, index) => {
+        if (!lamp) return
+        const base = lamp.userData.baseIntensity as number
+        lamp.intensity = base * (0.94 + Math.sin(clock.elapsedTime * (0.7 + index * 0.13) + index) * 0.06)
+      })
+    }
     if (baked.current > 40) return
     if (baked.current % 20 === 0) gl.shadowMap.needsUpdate = true
     baked.current++
@@ -307,7 +315,18 @@ function Lights({ dark, layout, moving }: { dark: boolean; layout: OfficeLayout;
         <orthographicCamera attach="shadow-camera" args={[-9, 9, 9, -9, 0.5, 30]} />
       </directionalLight>
       {lamps.map((lamp, index) => (
-        <pointLight key={index} position={lamp.at} color="#ffb765" intensity={dark ? lamp.night : lamp.day} distance={lamp.reach} decay={1.6} />
+        <pointLight
+          key={index}
+          ref={(node) => {
+            lampRefs.current[index] = node
+            if (node) node.userData.baseIntensity = dark ? lamp.night : lamp.day
+          }}
+          position={lamp.at}
+          color="#ffb765"
+          intensity={dark ? lamp.night : lamp.day}
+          distance={lamp.reach}
+          decay={1.6}
+        />
       ))}
     </>
   )
@@ -425,12 +444,12 @@ export function TopologyScene({
       {labels ? <LabelProjector layout={layout} labels={labels} /> : null}
       {onReady ? <ReadySignal onReady={onReady} /> : null}
 
-      <Lights dark={dark} layout={layout} moving={Boolean(escortModuleId ?? activeModuleId)} />
+      <Lights dark={dark} layout={layout} moving={Boolean(escortModuleId ?? activeModuleId)} calm={calm} />
       <OfficeFloor layout={layout} />
-      <OfficeRoom layout={layout} dark={dark} />
+      <OfficeRoom layout={layout} dark={dark} calm={calm} />
       {/* 메뉴를 고르면 안내 로봇이 이 문으로 나가고 화면이 전환된다 */}
       <TopologyDoor position={[-HALF_W + WALL_T / 2, 0, layout.doorZ]} openRef={doorOpenRef} dark={dark} />
-      <TopologyRobotVacuum z={layout.minZ + 1.8} calm={calm} />
+      <TopologyRobotVacuum layout={layout} calm={calm} />
 
       {data.modules.map((module, index) => {
         const seat = layout.seats.get(module.id)

@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef } from "react"
 import { useFrame } from "@react-three/fiber"
-import { AdditiveBlending, CanvasTexture, SRGBColorSpace, type Group } from "three"
+import { AdditiveBlending, CanvasTexture, SRGBColorSpace, type Group, type MeshBasicMaterial, type Points, type Sprite } from "three"
 import { KitMesh } from "@/components/landing/hero-topology/kit-mesh"
 import { buildKit, seededRandom, type Kit } from "@/components/landing/hero-topology/office-kit"
 import { HALF_W, WALL_H, WALL_T, type OfficeLayout } from "@/components/landing/hero-topology/office-layout"
 import { DOOR_HEIGHT, DOOR_WIDTH } from "@/components/landing/hero-topology/topology-door"
 
-// 움직이지 않는 방 — 벽·창·책장·뒷책상·커피 코너·화분. 낮과 밤에 배치와 색은 그대로 두고 조명만 바뀐다.
+// 벽·창·책장·뒷책상·커피 코너. 화분·창밖·먼지·빛무리는 대기 중에 살짝 움직인다.
 
 const OAK = "#d9a873"
 const OAK_LIGHT = "#e6bd8a"
@@ -94,11 +94,6 @@ function bookshelf(k: Kit) {
   k.at([0.04, 1.16, -0.5], 0, () => books(k, 14, 0.62, 0.5, 0.32, ["#8a5a3a", "#b08256", "#33383f", "#6d7f86"]))
   k.at([0.04, 0.5, 0.36], 0, () => books(k, 19, 0.98, 0.55, 0.32, cool))
   k.ball([0.19, 0.19, 0.19], [0.06, 0.69, -0.55], "#ffe6ae", { f: "glow" })
-  k.at([0.1, H + 0.04, -0.55], 0, () => {
-    pot(k, 0.15, 0.16)
-    ivy(k, 31, 0.8, 0.5, 90)
-  })
-  k.at([0.24, H - 0.05, -0.78], 0, () => ivy(k, 37, 0.42, 1.25, 70))
 }
 
 function deskFrame(k: Kit, width: number, depth: number, height: number) {
@@ -251,20 +246,11 @@ function buildRoom(layout: OfficeLayout) {
       jar(k, -0.66, 0.03, 0.15)
       mug(k, -0.32, 0.03, 0.15, "#f7f1e8", 1.3)
       mug(k, -0.04, 0.03, 0.15, "#f7f1e8", 1.3)
-      k.at([0.56, 0.03, 0.16], 0, () => {
-        pot(k, 0.11, 0.13)
-        ivy(k, 53, 0.62, 0.4, 46)
-      })
-      k.at([0.68, -0.12, 0.28], 0, () => ivy(k, 57, 0.26, 0.62, 26))
     })
   })
 
   const furniture = buildKit((k) => {
     k.at([-HALF_W + WALL_T + 0.28, 0, minZ + 1.14], 0, () => bookshelf(k))
-    k.at([-HALF_W + 0.72, 0, minZ + 2.45], 0, () => {
-      pot(k, 0.2, 0.32)
-      k.at([0, 0.3, 0], 0.4, () => plant(k, 7, { height: 0.52, count: 12, width: 0.2 }))
-    })
 
     k.at([-3.3, 0, minZ + 0.55], 0, () => purifier(k))
     k.at([-HALF_W + 1.42, 0, maxZ - 0.5], 0, () => purifier(k))
@@ -272,10 +258,6 @@ function buildRoom(layout: OfficeLayout) {
     // 뒷책상(관리자 자리) — 손님에게는 메뉴가 아니라 배경이다
     k.at([0, 0, minZ + 0.82], 0, () => {
       deskFrame(k, 2.7, 0.78, 0.82)
-      k.at([-1.05, 0.82, -0.05], 0, () => {
-        pot(k, 0.13, 0.2)
-        k.at([0, 0.18, 0], 0.9, () => plant(k, 13, { height: 0.4, count: 11, width: 0.17 }))
-      })
       k.box([0.24, 0.04, 0.16], [-0.72, 0.84, 0.12], "#f4ede0")
       k.at([-0.42, 0.82, -0.12], 0, () => lamp(k))
       k.at([0.28, 0.82, 0.02], -0.12, () => {
@@ -297,12 +279,6 @@ function buildRoom(layout: OfficeLayout) {
         for (const z of [-1, 1]) k.cyl(0.028, 0.02, 0.62, [x * 0.24, 0.31, z * 0.24], OAK, { rot: [z * -0.06, 0, x * 0.06] })
       k.box([0.56, 0.035, 0.05], [0, 0.22, 0], OAK)
       k.box([0.05, 0.035, 0.56], [0, 0.22, 0], OAK)
-      k.at([0, 0.24, 0], 0, () => pot(k, 0.29, 0.44, "#f5efe7"))
-      k.at([0, 0.64, 0], 0.7, () => plant(k, 23, { height: 0.9, count: 12, width: 0.38 }))
-    })
-    k.at([-HALF_W + 0.74, 0, maxZ - 0.62], 0, () => {
-      pot(k, 0.36, 0.72, "#e9dfd3")
-      k.at([0, 0.68, 0], 1.7, () => plant(k, 41, { height: 0.8, count: 13, width: 0.4 }))
     })
   })
 
@@ -424,7 +400,139 @@ function drawLightPatches(ctx: CanvasRenderingContext2D, layout: OfficeLayout) {
   }
 }
 
-export function OfficeRoom({ layout, dark }: { layout: OfficeLayout; dark: boolean }) {
+function SwayingFoliage({
+  position,
+  yaw = 0,
+  phase,
+  calm,
+  token,
+  build,
+}: {
+  position: [number, number, number]
+  yaw?: number
+  phase: number
+  calm: boolean
+  token: string
+  build: (k: Kit) => void
+}) {
+  const group = useRef<Group>(null)
+  // token이 바뀔 때만 다시 굽는다. build는 매 렌더 새 함수라 의존성에 넣지 않는다
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const geometry = useMemo(() => buildKit(build), [token])
+  useFrame(({ clock }) => {
+    if (!group.current || calm) return
+    const t = clock.elapsedTime
+    group.current.rotation.z = Math.sin(t * 0.72 + phase) * 0.055
+    group.current.rotation.x = Math.sin(t * 0.54 + phase * 1.4) * 0.038
+  })
+  return (
+    <group position={position} rotation={[0, yaw, 0]}>
+      <group ref={group}>
+        <KitMesh geometry={geometry} />
+      </group>
+    </group>
+  )
+}
+
+function WindowLife({ layout, dark, calm }: { layout: OfficeLayout; dark: boolean; calm: boolean }) {
+  const clouds = useRef<Group>(null)
+  const windowsFrom = layout.minZ + WINDOWS[0][0]
+  const windowsTo = layout.minZ + WINDOWS[1][1]
+  const midZ = (windowsFrom + windowsTo) / 2
+  useFrame(({ clock }) => {
+    if (!clouds.current || calm) return
+    const t = clock.elapsedTime
+    clouds.current.children.forEach((child, index) => {
+      child.position.z = midZ + (index - 1) * 0.85 + Math.sin(t * 0.07 + index * 1.3) * 0.42
+      child.position.y = 1.35 + (index % 2) * 0.38 + Math.sin(t * 0.11 + index) * 0.07
+    })
+  })
+  const tone = dark ? "#9eb6e8" : "#fff8e4"
+  return (
+    <group ref={clouds} position={[-HALF_W - 0.18, 0, 0]}>
+      {[0, 1, 2].map((index) => (
+        <mesh key={index} position={[0, 1.4, midZ + (index - 1) * 0.85]} scale={[0.08, 0.16, 0.38 + index * 0.06]}>
+          <sphereGeometry args={[1, 10, 8]} />
+          <meshBasicMaterial color={tone} transparent opacity={dark ? 0.18 : 0.34} depthWrite={false} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+function DustMotes({ layout, calm }: { layout: OfficeLayout; calm: boolean }) {
+  const points = useRef<Points>(null)
+  const count = 26
+  const base = useMemo(() => {
+    const values = new Float32Array(count * 3)
+    const random = seededRandom(44)
+    for (let i = 0; i < count; i++) {
+      values[i * 3] = -HALF_W + 0.7 + random() * 3.4
+      values[i * 3 + 1] = 0.45 + random() * 1.7
+      values[i * 3 + 2] = layout.minZ + 2.1 + random() * 5.2
+    }
+    return values
+  }, [layout])
+  useFrame(({ clock }) => {
+    if (!points.current || calm) return
+    const t = clock.elapsedTime
+    const attr = points.current.geometry.getAttribute("position")
+    for (let i = 0; i < count; i++) {
+      attr.setX(i, base[i * 3] + Math.sin(t * 0.2 + i * 0.7) * 0.16)
+      attr.setY(i, base[i * 3 + 1] + Math.sin(t * 0.33 + i) * 0.12)
+      attr.setZ(i, base[i * 3 + 2] + Math.cos(t * 0.16 + i * 0.5) * 0.14)
+    }
+    attr.needsUpdate = true
+  })
+  return (
+    <points ref={points}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[base, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.038} color="#fff4d2" transparent opacity={0.42} depthWrite={false} sizeAttenuation />
+    </points>
+  )
+}
+
+function CoffeeSteam({ layout, calm }: { layout: OfficeLayout; calm: boolean }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 64
+    canvas.height = 128
+    const ctx = canvas.getContext("2d")
+    if (ctx) {
+      ctx.filter = "blur(2px)"
+      ctx.lineWidth = 6
+      ctx.lineCap = "round"
+      const fade = ctx.createLinearGradient(0, 0, 0, 128)
+      fade.addColorStop(0, "rgba(255,255,255,0)")
+      fade.addColorStop(0.55, "rgba(255,255,255,.7)")
+      fade.addColorStop(1, "rgba(255,255,255,.08)")
+      ctx.strokeStyle = fade
+      ctx.beginPath()
+      ctx.moveTo(32, 120)
+      ctx.bezierCurveTo(14, 84, 50, 56, 28, 12)
+      ctx.stroke()
+    }
+    return new CanvasTexture(canvas)
+  }, [])
+  useEffect(() => () => texture.dispose(), [texture])
+  const material = useRef<{ opacity: number }>(null)
+  const sprite = useRef<Sprite>(null)
+  useFrame(({ clock }) => {
+    if (calm) return
+    const t = clock.elapsedTime
+    if (material.current) material.current.opacity = 0.38 + Math.sin(t * 1.15) * 0.12
+    if (sprite.current) sprite.current.position.y = 1.58 + Math.sin(t * 0.85) * 0.03
+  })
+  return (
+    <sprite ref={sprite} position={[2.4, 1.58, layout.minZ + 0.52]} scale={[0.16, 0.32, 1]}>
+      <spriteMaterial ref={material as never} map={texture} transparent depthWrite={false} opacity={0.38} />
+    </sprite>
+  )
+}
+
+export function OfficeRoom({ layout, dark, calm }: { layout: OfficeLayout; dark: boolean; calm: boolean }) {
   const room = useMemo(() => buildRoom(layout), [layout])
   const outside = useMemo(() => canvasTexture(768, 384, (ctx) => drawOutside(ctx, dark)), [dark])
   const patches = useMemo(() => canvasTexture(1024, Math.round((1024 * layout.halfD) / HALF_W), (ctx) => drawLightPatches(ctx, layout)), [layout])
@@ -446,13 +554,21 @@ export function OfficeRoom({ layout, dark }: { layout: OfficeLayout; dark: boole
   // 돌려 보다가 벽 뒤로 넘어가면 그 벽만 비워서 안이 계속 보이게 한다
   const leftWall = useRef<Group>(null)
   const backWall = useRef<Group>(null)
-  useFrame(({ camera }) => {
+  const patchMat = useRef<MeshBasicMaterial>(null)
+  useFrame(({ camera, clock }) => {
     if (leftWall.current) leftWall.current.visible = camera.position.x > -0.5
     if (backWall.current) backWall.current.visible = camera.position.z > -0.5
+    if (patchMat.current && !calm) {
+      const base = dark ? 0.42 : 0.24
+      patchMat.current.opacity = base + Math.sin(clock.elapsedTime * 0.45) * 0.045
+    }
   })
 
   const windowsFrom = layout.minZ + WINDOWS[0][0]
   const windowsTo = layout.minZ + WINDOWS[1][1]
+  const shelfX = -HALF_W + WALL_T + 0.28
+  const shelfZ = layout.minZ + 1.14
+  const face = layout.minZ + WALL_T
 
   return (
     <>
@@ -462,6 +578,7 @@ export function OfficeRoom({ layout, dark }: { layout: OfficeLayout; dark: boole
           <planeGeometry args={[windowsTo - windowsFrom, HEAD - SILL]} />
           <meshBasicMaterial map={outside} />
         </mesh>
+        <WindowLife layout={layout} dark={dark} calm={calm} />
       </group>
       <group ref={backWall}>
         <KitMesh geometry={room.backWall} cast={false} />
@@ -472,9 +589,86 @@ export function OfficeRoom({ layout, dark }: { layout: OfficeLayout; dark: boole
       </group>
       <KitMesh geometry={room.furniture} />
       <KitMesh geometry={room.partitions} />
+      <SwayingFoliage
+        position={[-HALF_W + 0.72, 0, layout.minZ + 2.45]}
+        phase={0.4}
+        calm={calm}
+        token={`back-left-${layout.minZ}`}
+        build={(k) => {
+          pot(k, 0.2, 0.32)
+          k.at([0, 0.3, 0], 0.4, () => plant(k, 7, { height: 0.52, count: 12, width: 0.2 }))
+        }}
+      />
+      <SwayingFoliage
+        position={[-1.05, 0.82, layout.minZ + 0.77]}
+        phase={1.1}
+        calm={calm}
+        token={`lead-${layout.minZ}`}
+        build={(k) => {
+          pot(k, 0.13, 0.2)
+          k.at([0, 0.18, 0], 0.9, () => plant(k, 13, { height: 0.4, count: 11, width: 0.17 }))
+        }}
+      />
+      <SwayingFoliage
+        position={[5.36, 0.24, layout.minZ + 0.72]}
+        phase={2.2}
+        calm={calm}
+        token={`stand-${layout.minZ}`}
+        build={(k) => {
+          pot(k, 0.29, 0.44, "#f5efe7")
+          k.at([0, 0.4, 0], 0.7, () => plant(k, 23, { height: 0.9, count: 12, width: 0.38 }))
+        }}
+      />
+      <SwayingFoliage
+        position={[-HALF_W + 0.74, 0, layout.maxZ - 0.62]}
+        phase={0.8}
+        calm={calm}
+        token={`front-left-${layout.maxZ}`}
+        build={(k) => {
+          pot(k, 0.36, 0.72, "#e9dfd3")
+          k.at([0, 0.68, 0], 1.7, () => plant(k, 41, { height: 0.8, count: 13, width: 0.4 }))
+        }}
+      />
+      <SwayingFoliage
+        position={[shelfX + 0.1, 2.54, shelfZ - 0.55]}
+        phase={1.7}
+        calm={calm}
+        token={`shelf-pot-${layout.minZ}`}
+        build={(k) => {
+          pot(k, 0.15, 0.16)
+          ivy(k, 31, 0.8, 0.5, 90)
+        }}
+      />
+      <SwayingFoliage
+        position={[shelfX + 0.24, 2.45, shelfZ - 0.78]}
+        phase={2.6}
+        calm={calm}
+        token={`shelf-ivy-${layout.minZ}`}
+        build={(k) => ivy(k, 37, 0.42, 1.25, 70)}
+      />
+      <SwayingFoliage
+        position={[3.61, 1.81, face + 0.16]}
+        phase={0.2}
+        calm={calm}
+        token={`pantry-pot-${layout.minZ}`}
+        build={(k) => {
+          pot(k, 0.11, 0.13)
+          ivy(k, 53, 0.62, 0.4, 46)
+        }}
+      />
+      <SwayingFoliage
+        position={[3.73, 1.66, face + 0.28]}
+        phase={1.9}
+        calm={calm}
+        token={`pantry-ivy-${layout.minZ}`}
+        build={(k) => ivy(k, 57, 0.26, 0.62, 26)}
+      />
+      <CoffeeSteam layout={layout} calm={calm} />
+      <DustMotes layout={layout} calm={calm} />
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[HALF_W * 2, layout.halfD * 2]} />
         <meshBasicMaterial
+          ref={patchMat}
           map={patches}
           transparent
           depthWrite={false}

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
 import { useFrame, type ThreeEvent } from "@react-three/fiber"
-import { CanvasTexture, MathUtils, SRGBColorSpace, type Group, type MeshBasicMaterial } from "three"
+import { CanvasTexture, MathUtils, SRGBColorSpace, type Group, type MeshBasicMaterial, type Sprite } from "three"
 import { KitMesh } from "@/components/landing/hero-topology/kit-mesh"
 import { buildKit, type Kit } from "@/components/landing/hero-topology/office-kit"
 import { DESK_D, DESK_H, DESK_W, SEATED_Y, type Seat } from "@/components/landing/hero-topology/office-layout"
@@ -126,8 +126,8 @@ function buildDesk(kind: DeskKind) {
 
 const ease = (p: number) => p * p * (3 - 2 * p)
 
-/** 모니터 화면. p는 포커스 연출 진행도(0→1), 1이 평소 화면이다 */
-function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number) {
+/** 모니터 화면. p는 포커스 연출 진행도(0→1), 1이 평소 화면이다. time이 있으면 대기 중에도 화면이 살짝 움직인다 */
+function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number, time = 0) {
   const { width: w, height: h } = ctx.canvas
   const box = (x: number, y: number, bw: number, bh: number, r: number, fill: string) => {
     ctx.fillStyle = fill
@@ -143,8 +143,9 @@ function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number) {
     ctx.fillStyle = bg
     ctx.fillRect(0, 0, w, h)
     const gap = 62 + Math.sin(p * Math.PI) * 20
+    const bob = Math.sin(time * 0.85) * 7
     ;["#2c7df0", "#4f9bff", "#8cc6ff"].forEach((tone, i) => {
-      const y = h * 0.5 + (1 - i) * gap
+      const y = h * 0.5 + (1 - i) * gap + bob * (i - 1)
       ctx.globalAlpha = 0.88
       ctx.fillStyle = tone
       ctx.beginPath()
@@ -170,7 +171,8 @@ function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number) {
       ctx.fillStyle = "rgba(130,170,180,.14)"
       ctx.fillRect(104, 84 + i * 42, w, 2)
     }
-    const reach = 104 + (w - 104) * (0.06 + 0.6 * ease(p))
+    const idle = p >= 1 ? 0.28 + 0.22 * (0.5 + 0.5 * Math.sin(time * 0.32)) : 0
+    const reach = 104 + (w - 104) * (0.06 + 0.6 * ease(p) + idle)
     ;[
       [140, 56, 180],
       [196, 98, 220],
@@ -192,7 +194,7 @@ function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number) {
     sky.addColorStop(0.72, "#ffab91")
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, w, h)
-    const shift = Math.sin(p * Math.PI) * 22
+    const shift = Math.sin(p * Math.PI) * 22 + Math.sin(time * 0.38) * 12
     const poly = (fill: string, points: number[][], dx: number) => {
       ctx.fillStyle = fill
       ctx.beginPath()
@@ -221,7 +223,7 @@ function drawScreen(ctx: CanvasRenderingContext2D, kind: DeskKind, p: number) {
     ctx.fillRect(0, 0, w, h)
     const bubble = (x: number, y: number, bw: number, bh: number, tone: string, tail: 1 | -1, start: number) => {
       const q = ease(Math.min(1, Math.max(0, (p - start) / 0.45)))
-      ctx.globalAlpha = q
+      ctx.globalAlpha = q * (p >= 1 ? 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(time * 1.1 + start * 4)) : 1)
       const dy = (1 - q) * 60
       box(x, y + dy, bw, bh, 34, tone)
       const tx = tail < 0 ? x + 50 : x + bw - 50
@@ -259,19 +261,26 @@ function Screen({ kind, focused, calm }: { kind: DeskKind; focused: boolean; cal
 
   const material = useRef<MeshBasicMaterial>(null)
   const progress = useRef(1)
+  const idleWait = useRef(0)
   useEffect(() => {
     if (focused && !calm) progress.current = 0
   }, [focused, calm])
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     if (material.current) {
       const goal = focused ? 1.12 : 0.94
       material.current.color.setScalar(material.current.color.r + (goal - material.current.color.r) * Math.min(1, delta * 14))
     }
-    if (progress.current >= 1) return
-    progress.current = Math.min(1, progress.current + delta / FOCUS_SECONDS)
+    const focusing = progress.current < 1
+    if (focusing) progress.current = Math.min(1, progress.current + delta / FOCUS_SECONDS)
+    else if (calm) return
+    else {
+      idleWait.current += delta
+      if (idleWait.current < 0.09) return
+      idleWait.current = 0
+    }
     const ctx = (texture.image as HTMLCanvasElement).getContext("2d")
-    if (ctx) drawScreen(ctx, kind, progress.current)
+    if (ctx) drawScreen(ctx, kind, progress.current, calm ? 0 : clock.elapsedTime)
     texture.needsUpdate = true
   })
 
@@ -309,11 +318,18 @@ function Steam({ calm }: { calm: boolean }) {
   }, [])
   useEffect(() => () => texture.dispose(), [texture])
   const material = useRef<{ opacity: number }>(null)
+  const sprite = useRef<Sprite>(null)
   useFrame(({ clock }) => {
-    if (material.current && !calm) material.current.opacity = 0.5 + Math.sin(clock.elapsedTime * 1.3) * 0.15
+    if (calm) return
+    const t = clock.elapsedTime
+    if (material.current) material.current.opacity = 0.5 + Math.sin(t * 1.3) * 0.15
+    if (sprite.current) {
+      sprite.current.position.y = DESK_H + 0.37 + Math.sin(t * 0.9) * 0.025
+      sprite.current.position.x = -0.88 + Math.sin(t * 0.6) * 0.015
+    }
   })
   return (
-    <sprite position={[-0.88, DESK_H + 0.37, 0.2]} scale={[0.2, 0.38, 1]}>
+    <sprite ref={sprite} position={[-0.88, DESK_H + 0.37, 0.2]} scale={[0.2, 0.38, 1]}>
       <spriteMaterial ref={material as never} map={texture} transparent depthWrite={false} opacity={0.5} />
     </sprite>
   )
