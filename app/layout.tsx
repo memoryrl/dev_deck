@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next"
-import { Inter, Public_Sans } from "next/font/google"
 import { headers } from "next/headers"
 import { Suspense } from "react"
 import { I18nProvider } from "@/components/i18n/i18n-provider"
@@ -19,22 +18,8 @@ import { siteUrl } from "@/lib/seo"
 import { getSiteSettings } from "@/lib/site/settings"
 import { canShowThemeRemote } from "@/lib/site/theme"
 import { parseTheme } from "@/lib/site/theme-config"
-import { cn } from "@/lib/utils"
+import "./fonts/pretendard/pretendard.css"
 import "./globals.css"
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-  preload: false,
-})
-const publicSans = Public_Sans({
-  subsets: ["latin"],
-  variable: "--font-public-sans",
-  weight: ["700", "800"],
-  display: "swap",
-  preload: false,
-})
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -71,7 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const loadGa = Boolean(gaId) && !isAnalyticsLocalHost(headerList.get("host"))
   return (
     <html lang={locale} suppressHydrationWarning>
-      <body className={cn("min-h-screen font-sans", inter.variable, publicSans.variable)}>
+      <body className={"min-h-screen font-sans"}>
         <ThemeProvider nonce={nonce} defaultTheme={theme.colorMode}>
           <ThemeConfigProvider initial={theme} nonce={nonce}>
           <I18nProvider locale={locale} dictionary={dictionary}>

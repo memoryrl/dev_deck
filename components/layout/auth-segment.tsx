@@ -32,7 +32,7 @@ function Segment({
   return (
     <div
       className={cn(
-        "grid grid-cols-2 rounded-full bg-[#6b4f3a]/10 p-1 text-sm font-semibold dark:bg-white/[0.06]",
+        "grid grid-cols-2 rounded-full bg-secondary p-1 text-sm font-semibold",
         className
       )}
     >
@@ -46,8 +46,8 @@ function Segment({
             "rounded-full text-center transition-colors",
             size === "sm" ? "px-3.5 py-1" : "px-4 py-2.5",
             active === item.value
-              ? "bg-[#fff8e8] text-[#1a1614] shadow-sm dark:bg-[#c4a574]"
-              : "text-[#5c4a3a] hover:text-[#1a1614] dark:text-[#d7c4a6] dark:hover:text-white"
+              ? "bg-card text-card-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
           )}
         >
           {item.label}

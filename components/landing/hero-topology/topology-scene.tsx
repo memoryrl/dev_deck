@@ -1,22 +1,32 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
-import { Canvas } from "@/components/three/canvas"
-import { Html, OrbitControls } from "@react-three/drei"
+import { OrbitControls } from "@react-three/drei"
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib"
-import * as THREE from "three"
-import { ROBOT_SEAT_Z, SEAT_HEIGHT, TopologyDesk } from "@/components/landing/hero-topology/topology-desk"
-import { DOOR_HEIGHT, DOOR_WIDTH, TopologyDoor } from "@/components/landing/hero-topology/topology-door"
+import { MathUtils, PMREMGenerator, Vector3, type OrthographicCamera } from "three"
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
+import { Canvas } from "@/components/three/canvas"
+import { OfficeDesk } from "@/components/landing/hero-topology/office-desk"
+import { computeLayout, HALF_W, HOME_DIRECTION, homeZoom, labelAnchor, WALL_T, type OfficeLayout } from "@/components/landing/hero-topology/office-layout"
+import { OfficeRoom } from "@/components/landing/hero-topology/office-room"
+import { TopologyDoor } from "@/components/landing/hero-topology/topology-door"
 import { buildEscortPath, TopologyEscortRobot } from "@/components/landing/hero-topology/topology-escort-robot"
-import { TopologyRobotVacuum, type VacuumObstacle } from "@/components/landing/hero-topology/topology-robot-vacuum"
-import { TopologyAirPurifier } from "@/components/landing/hero-topology/topology-air-purifier"
-import { TopologyBookshelf } from "@/components/landing/hero-topology/topology-bookshelf"
-import { PANTRY_PURIFIER_OFFSET, TopologyPantry } from "@/components/landing/hero-topology/topology-pantry"
-import { FOCUS_WORLD_OFFSET } from "@/components/landing/hero-topology/topology-camera"
-import { HexFloorTop } from "@/components/landing/hero-topology/topology-floor"
-import { TOPOLOGY_PALETTE, useTone, useTopologyDark } from "@/components/landing/hero-topology/topology-theme"
-import type { TopologyData, TopologyModuleNode, TopologyTint } from "@/lib/landing/topology"
+import { OfficeFloor } from "@/components/landing/hero-topology/topology-floor"
+import { TopologyRobotVacuum } from "@/components/landing/hero-topology/topology-robot-vacuum"
+import { useTopologyDark } from "@/components/landing/hero-topology/topology-theme"
+import { wheelPassesToPageScroll } from "@/components/landing/hero-topology/topology-wheel"
+import { prefersReducedMotion } from "@/lib/landing/escort-bus"
+import type { TopologyData } from "@/lib/landing/topology-modules"
+
+const CAMERA_DISTANCE = 30
+// 고른 로봇에게 다가가는 배율, 확대·축소 한계(모두 홈 구도 기준)
+const SELECT_ZOOM = 2.2
+const ZOOM_RANGE = [0.6, 5] as const
+/** 고른 로봇을 볼 때의 시선 높이 — 머리 위로 말풍선 자리가 남는다 */
+const SELECT_EYE_Y = 1.75
+const ESCORT_ZOOM = 1.35
+const MOVE_SECONDS = 0.6
 
 // 문서가 백그라운드 탭으로 가려지면(document.hidden) 씬이 보이지 않아도
 // requestAnimationFrame 자체는 계속 돌 수 있다 — frameloop를 꺼서 완전히 멈춘다.
@@ -30,117 +40,298 @@ function useDocumentVisible() {
   return visible
 }
 
-const TINT_COLOR: Record<TopologyTint, string> = {
-  champagne: "#c4a574",
-  cognac: "#6b4f3a",
-  espresso: "#1a1614",
-}
+type View = { azimuth: number; polar: number; zoom: number; target: Vector3 }
 
-// 동적 오피스 배치.
-// - 팀장(isLead): TV를 등지고, 팀원 쪽 파티션을 바라본다 (rotationY = π).
-// - 팀원: 한 행에 4석 = 마주보는 페어 2개. 페어 사이(모니터끼리)에 파티션.
-//   왼쪽 좌석 yaw = -π/2 (파트너를 향해 +X), 오른쪽 yaw = +π/2 (파트너를 향해 -X).
-// - 남는 인원은 다음 행으로 넘어가고, 페어가 둘 다 채워졌을 때만 가운데 파티션을 둔다.
-const SEATS_PER_ROW = 4
-const PAIR_GAP = 1.62
-const CLUSTER_X = 2.42
-const PAIR_CENTERS = [-CLUSTER_X, CLUSTER_X] as const
-const ROW_SPACING = 2.5
-const LEAD_WIDTH = 2.3
-const ROOM_MARGIN = 1.8
-const MIN_ROOM_WIDTH = 9.2
-const MIN_ROOM_DEPTH = 7.4
-const REFERENCE_ROOM_WIDTH = 9.2
-const REFERENCE_ROOM_DEPTH = 7.4
-const LEAD_Z = -2.45
-const MEMBER_Z_START = 0.95
-const FACE_LEFT = -Math.PI / 2
-const FACE_RIGHT = Math.PI / 2
-const FACE_TEAM = Math.PI
+const HOME_AZIMUTH = Math.atan2(HOME_DIRECTION[0], HOME_DIRECTION[2])
+const HOME_POLAR = Math.acos(HOME_DIRECTION[1])
 
-const BASE_ZOOM_AT_REFERENCE = 78
-const MIN_BASE_ZOOM = 40
-const FOCUS_ZOOM = 124
-const LERP_FACTOR = 0.28
-const FOCUS_ARRIVE = 0.05
-// 안내 로봇을 따라갈 때는 문과 로봇이 함께 보이도록 덜 확대하고, 걷는 속도에 맞춰 부드럽게 쫓는다
-const ESCORT_ZOOM = 96
-const ESCORT_LERP = 0.1
-// 직교 카메라라 거리는 화면 구도에 영향이 없다 — 포커스 오프셋 그대로 두면 카메라 쪽
-// 가구·로봇이 near 평면에 잘려 나가므로, 같은 방향으로 충분히 물러난다.
-const ESCORT_WORLD_OFFSET = FOCUS_WORLD_OFFSET.clone().multiplyScalar(3.4)
-const ROBOT_LOCAL = new THREE.Vector3(0, 1.05, ROBOT_SEAT_Z)
-const Y_AXIS = new THREE.Vector3(0, 1, 0)
-// 옆벽에 붙는 출입문 — 벽면에서 이만큼 안쪽이 로봇이 지나는 통로(문 안쪽 지점)이자
-// 왼쪽 벽을 따라 걷는 통로의 x다. 경로 클램프 여백과 같은 값이어야 꺾임 없이 이어진다.
-const AISLE_MARGIN = 0.42
-const DOOR_FRAME_T = 0.08
+/** 카메라 한 대를 맡는다 — 홈 구도, 고른 로봇에게 다가가기, 확대·축소, 안내 로봇 따라가기. 드래그 회전은 언제나 이긴다 */
+function CameraRig({
+  layout,
+  selectedId,
+  free,
+  resetKey,
+  calm,
+  controlsRef,
+  escortRef,
+  zoomRef,
+  escorting,
+}: {
+  layout: OfficeLayout
+  selectedId: string | null
+  free: boolean
+  resetKey: number
+  calm: boolean
+  controlsRef: RefObject<OrbitControlsImpl | null>
+  escortRef: MutableRefObject<Vector3 | null>
+  zoomRef?: MutableRefObject<((factor: number) => void) | null>
+  escorting: boolean
+}) {
+  const canvas = useThree((state) => state.gl.domElement)
+  const camera = useThree((state) => state.camera) as OrthographicCamera
+  const size = useThree((state) => state.size)
+  const connected = useThree((state) => state.events.connected)
+  const move = useRef<{ from: View; to: View; t: number } | null>(null)
+  const base = homeZoom(layout, size.width, size.height)
 
-function memberSeatPose(col: number): { x: number; rotationY: number } {
-  const pair = Math.floor(col / 2)
-  const isLeft = col % 2 === 0
-  return {
-    x: PAIR_CENTERS[pair] + (isLeft ? -PAIR_GAP / 2 : PAIR_GAP / 2),
-    rotationY: isLeft ? FACE_LEFT : FACE_RIGHT,
-  }
-}
-
-type Seat = { position: [number, number, number]; rotationY: number; wide: boolean }
-type RowPartition = { x: number; z: number }
-
-function computeLayout(modules: TopologyModuleNode[]) {
-  const leadIndex = modules.findIndex((module) => module.isLead)
-  const hasLead = leadIndex >= 0
-  const memberModules = hasLead ? modules.filter((_, index) => index !== leadIndex) : modules
-  const memberCount = memberModules.length
-  const numRows = memberCount > 0 ? Math.ceil(memberCount / SEATS_PER_ROW) : 0
-
-  const seats = new Map<string, Seat>()
-  if (hasLead) {
-    seats.set(modules[leadIndex].id, { position: [0, 0, LEAD_Z], rotationY: FACE_TEAM, wide: true })
+  function apply(view: View) {
+    const controls = controlsRef.current
+    const sin = Math.sin(view.polar)
+    camera.position
+      .set(Math.sin(view.azimuth) * sin, Math.cos(view.polar), Math.cos(view.azimuth) * sin)
+      .multiplyScalar(CAMERA_DISTANCE)
+      .add(view.target)
+    camera.zoom = view.zoom
+    camera.lookAt(view.target)
+    camera.updateProjectionMatrix()
+    controls?.target.copy(view.target)
   }
 
-  const partitions: RowPartition[] = []
-  for (let row = 0; row < numRows; row++) {
-    const colsInRow = Math.min(SEATS_PER_ROW, memberCount - row * SEATS_PER_ROW)
-    const z = MEMBER_Z_START + row * ROW_SPACING
-    for (let col = 0; col < colsInRow; col++) {
-      const seatModule = memberModules[row * SEATS_PER_ROW + col]
-      const pose = memberSeatPose(col)
-      seats.set(seatModule.id, { position: [pose.x, 0, z], rotationY: pose.rotationY, wide: false })
-    }
-    for (let pair = 0; pair < PAIR_CENTERS.length; pair++) {
-      const rightCol = pair * 2 + 1
-      if (rightCol < colsInRow) partitions.push({ x: PAIR_CENTERS[pair], z })
+  function current(): View {
+    const target = controlsRef.current?.target.clone() ?? new Vector3(...layout.target)
+    const offset = camera.position.clone().sub(target)
+    return { azimuth: Math.atan2(offset.x, offset.z), polar: Math.acos(MathUtils.clamp(offset.y / offset.length(), -1, 1)), zoom: camera.zoom, target }
+  }
+
+  /** 고른 로봇이 있으면 그 로봇 앞, 없으면 홈 구도 */
+  function viewFor(from: View): View {
+    const seat = selectedId ? layout.seats.get(selectedId) : null
+    if (!seat) return { azimuth: HOME_AZIMUTH, polar: HOME_POLAR, zoom: base, target: new Vector3(...layout.target) }
+    // 돌려 둔 각도는 되도록 지키되, 모니터나 벽에 로봇이 가리는 뒤쪽·바닥 쪽에서는 앞으로 돌아 나온다
+    const turned = Math.atan2(Math.sin(from.azimuth - HOME_AZIMUTH), Math.cos(from.azimuth - HOME_AZIMUTH))
+    return {
+      azimuth: HOME_AZIMUTH + MathUtils.clamp(turned, -0.9, 0.7),
+      polar: MathUtils.clamp(from.polar, 0.75, 1.2),
+      zoom: base * SELECT_ZOOM,
+      target: new Vector3(seat.chair[0], SELECT_EYE_Y, seat.chair[2]),
     }
   }
 
-  const outerDeskX = CLUSTER_X + PAIR_GAP / 2
-  const memberSpan = memberCount > 0 ? outerDeskX * 2 + 1.1 : 0
-  const roomWidth = Math.max(memberSpan + ROOM_MARGIN, hasLead ? LEAD_WIDTH + ROOM_MARGIN : 0, MIN_ROOM_WIDTH)
-  const roomDepth = Math.max(numRows > 0 ? (numRows - 1) * ROW_SPACING + 4.2 : 4.2, MIN_ROOM_DEPTH)
+  /** 시선이 방을 벗어나지 않게 묶는다. 처음 크기에 가까울수록 좁아져서, 다 줄이면 방이 저절로 가운데로 온다 */
+  function keepInRoom(target: Vector3, zoom: number) {
+    const reach = MathUtils.clamp(zoom / base - 1, 0, 1)
+    const [x, y, z] = layout.target
+    return target.set(
+      MathUtils.clamp(target.x, x - HALF_W * reach, x + HALF_W * reach),
+      MathUtils.clamp(target.y, y - 1.5 * reach, y + 1.5 * reach),
+      MathUtils.clamp(target.z, z - layout.halfD * reach, z + layout.halfD * reach)
+    )
+  }
 
-  const memberCenterZ = numRows > 0 ? MEMBER_Z_START + ((numRows - 1) * ROW_SPACING) / 2 : MEMBER_Z_START
-  const roomTarget: [number, number, number] = [
-    0,
-    0.5,
-    hasLead ? (LEAD_Z + memberCenterZ) / 2 - 0.3 : memberCenterZ - 0.3,
+  function moveTo(to: View) {
+    const from = current()
+    // 한 바퀴 넘게 돌려 두었어도 가까운 쪽으로 되감는다
+    from.azimuth = to.azimuth + Math.atan2(Math.sin(from.azimuth - to.azimuth), Math.cos(from.azimuth - to.azimuth))
+    if (calm) apply(to)
+    else move.current = { from, to, t: 0 }
+  }
+
+  // 크기가 바뀌면(크게 보기 전환 포함) 홈 구도를 새 크기에 바로 맞춘다
+  useEffect(() => {
+    move.current = null
+    const controls = controlsRef.current
+    if (controls) {
+      controls.minZoom = base * ZOOM_RANGE[0]
+      controls.maxZoom = base * ZOOM_RANGE[1]
+    }
+    apply(viewFor({ azimuth: HOME_AZIMUTH, polar: HOME_POLAR, zoom: base, target: new Vector3() }))
+    canvas.dataset.homeZoom = String(base)
+    canvas.dataset.maxZoom = String(base * ZOOM_RANGE[1])
+    canvas.dataset.zoom = String(camera.zoom)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, layout, free])
+
+  const mounted = useRef(false)
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    moveTo(viewFor(current()))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, resetKey])
+
+  // +/- 버튼. 연달아 누르면 가던 목표에서 이어 간다
+  useEffect(() => {
+    if (!zoomRef) return
+    zoomRef.current = (factor) => {
+      const goal = move.current?.to ?? current()
+      const zoom = MathUtils.clamp(goal.zoom * factor, base * ZOOM_RANGE[0], base * ZOOM_RANGE[1])
+      moveTo({ ...goal, zoom, target: keepInRoom(goal.target.clone(), zoom) })
+    }
+    return () => {
+      zoomRef.current = null
+    }
+  })
+
+  useEffect(() => {
+    const controls = controlsRef.current
+    if (!controls) return
+    const cancel = () => {
+      move.current = null
+    }
+    controls.addEventListener("start", cancel)
+    // 홈에서는 세로로 쓸면 페이지가 스크롤되고, 가로로 끌면 방이 돈다
+    const element = controls.domElement
+    if (element) element.style.touchAction = free ? "none" : "pan-y"
+    // 홈 배율에서 아래로 굴리거나 최대에서 위로 굴리면 페이지 스크롤로 넘긴다. 안내 중에도 막지 않는다
+    const holdWheel = (event: WheelEvent) => {
+      canvas.dataset.zoom = String(camera.zoom)
+      if (wheelPassesToPageScroll(event, canvas, { free, escort: escorting })) {
+        event.stopPropagation()
+        return
+      }
+      event.preventDefault()
+      // OrbitControls는 이벤트 한 번마다 같은 비율로 확대한다. 마우스 휠은 시원하게, 촘촘히 들어오는
+      // 트랙패드 스크롤과 핀치(ctrlKey + 작은 값)는 손가락 움직임만큼만 반응하도록 이동량에 맞춘다
+      const amount = Math.abs(event.deltaY) * (event.deltaMode === 1 ? 33 : 1)
+      controls.zoomSpeed = MathUtils.clamp(amount / (event.ctrlKey && amount < 40 ? 5 : 80), 0.05, 2)
+    }
+    element?.addEventListener("wheel", holdWheel, { capture: true, passive: false })
+    return () => {
+      controls.removeEventListener("start", cancel)
+      element?.removeEventListener("wheel", holdWheel, { capture: true })
+    }
+    // OrbitControls는 이벤트 요소가 바뀌면 다시 연결하며 touch-action을 none으로 되돌린다 — 그때마다 다시 건다
+  }, [camera, canvas, controlsRef, escorting, free, connected])
+
+  useFrame((_, delta) => {
+    // 확대해서 방이 캔버스 끝에 잘릴 때만 가장자리를 부드럽게 지운다(globals.css)
+    canvas.dataset.zoom = String(camera.zoom)
+    canvas.classList.toggle("topology-zoomed", !free && camera.zoom > base * 1.08)
+    const escort = escortRef.current
+    if (escort && free) {
+      move.current = null
+      const view = current()
+      const k = 1 - Math.exp(-5 * Math.min(delta, 0.05))
+      view.target.lerp(new Vector3(escort.x, escort.y + 1, escort.z), k)
+      view.zoom = MathUtils.lerp(view.zoom, base * ESCORT_ZOOM, k)
+      apply(view)
+      return
+    }
+    const step = move.current
+    if (!step) {
+      const controls = controlsRef.current
+      if (!controls) return
+      const before = controls.target.clone()
+      // 시선만 옮기면 각도가 틀어지므로 카메라도 같은 만큼 옮긴다
+      camera.position.add(keepInRoom(controls.target, camera.zoom).clone().sub(before))
+      return
+    }
+    step.t = Math.min(1, step.t + delta / MOVE_SECONDS)
+    const k = 1 - (1 - step.t) ** 3
+    apply({
+      azimuth: MathUtils.lerp(step.from.azimuth, step.to.azimuth, k),
+      polar: MathUtils.lerp(step.from.polar, step.to.polar, k),
+      zoom: MathUtils.lerp(step.from.zoom, step.to.zoom, k),
+      target: step.from.target.clone().lerp(step.to.target, k),
+    })
+    if (step.t >= 1) move.current = null
+  })
+  // 주의: useFrame에 0보다 큰 우선순위를 주면 r3f가 수동 렌더 모드가 되어 캔버스가 빈다.
+
+  return null
+}
+
+/** 로봇 머리 위 좌표를 화면 %로 바꿔 DOM 라벨을 옮긴다 */
+function LabelProjector({ layout, labels }: { layout: OfficeLayout; labels: MutableRefObject<Map<string, HTMLElement>> }) {
+  const point = useRef(new Vector3())
+  useFrame(({ camera }) => {
+    for (const [id, element] of labels.current) {
+      const seat = layout.seats.get(id)
+      if (!seat) continue
+      point.current.set(...labelAnchor(seat)).project(camera)
+      // 확대하면 화면 밖 책상의 라벨이 본문 위로 떠다니지 않게 숨긴다
+      element.style.visibility = Math.abs(point.current.x) > 0.96 || Math.abs(point.current.y) > 0.96 ? "hidden" : ""
+      element.style.left = `${(point.current.x * 50 + 50).toFixed(2)}%`
+      element.style.top = `${(50 - point.current.y * 50).toFixed(2)}%`
+    }
+  })
+  return null
+}
+
+function Lights({ dark, layout, moving }: { dark: boolean; layout: OfficeLayout; moving: boolean }) {
+  const gl = useThree((state) => state.gl)
+  const scene = useThree((state) => state.scene)
+  useEffect(() => {
+    const generator = new PMREMGenerator(gl)
+    const target = generator.fromScene(new RoomEnvironment(), 0.04)
+    scene.environment = target.texture
+    generator.dispose()
+    return () => {
+      scene.environment = null
+      target.dispose()
+    }
+  }, [gl, scene])
+  useEffect(() => {
+    scene.environmentIntensity = dark ? 0.07 : 0.3
+  }, [scene, dark])
+
+  // 가구 그림자는 처음 몇 프레임만 굽고 고정한다. 로봇이 걸어 나갈 때만 매 프레임 갱신한다
+  const baked = useRef(0)
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = moving
+    baked.current = 0
+  }, [gl, moving, layout])
+  useFrame(() => {
+    if (baked.current > 40) return
+    if (baked.current % 20 === 0) gl.shadowMap.needsUpdate = true
+    baked.current++
+  })
+
+  const { minZ } = layout
+  const lamps: { at: [number, number, number]; day: number; night: number; reach: number }[] = [
+    { at: [-4.9, 1.7, minZ + 1.2], day: 0.7, night: 3, reach: 3.4 },
+    { at: [-0.2, 1.6, minZ + 1], day: 0.3, night: 2.2, reach: 4 },
+    { at: [3.1, 1.75, minZ + 0.75], day: 0.4, night: 2.4, reach: 4 },
+    ...[...layout.seats.values()]
+      .filter((seat) => !seat.lead)
+      .slice(0, 4)
+      .map((seat) => ({ at: [seat.desk[0] - 0.4, 2, seat.desk[2] + 0.7] as [number, number, number], day: 0, night: 2.6, reach: 4.2 })),
   ]
-  const zoom = Math.max(
-    BASE_ZOOM_AT_REFERENCE * Math.min(REFERENCE_ROOM_WIDTH / roomWidth, REFERENCE_ROOM_DEPTH / roomDepth),
-    MIN_BASE_ZOOM
+  // 낮과 밤의 조명 개수를 같게 두면 테마를 바꿀 때 셰이더를 다시 만들지 않는다
+  return (
+    <>
+      <hemisphereLight args={dark ? ["#8fa8e0", "#3a3140", 0.42] : ["#fbfaff", "#e6dcd8", 1.1]} />
+      <directionalLight position={[10, 7, 7]} intensity={dark ? 0.12 : 0.72} color={dark ? "#a9bdf2" : "#fffaf5"} />
+      <directionalLight
+        position={[-5, 11, 2.5]}
+        intensity={dark ? 0.3 : 0.7}
+        color={dark ? "#7ea0ff" : "#fff4e6"}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        shadow-radius={5}
+      >
+        <orthographicCamera attach="shadow-camera" args={[-9, 9, 9, -9, 0.5, 30]} />
+      </directionalLight>
+      {lamps.map((lamp, index) => (
+        <pointLight key={index} position={lamp.at} color="#ffb765" intensity={dark ? lamp.night : lamp.day} distance={lamp.reach} decay={1.6} />
+      ))}
+    </>
   )
-
-  return { seats, hasLead, memberCount, numRows, roomWidth, roomDepth, roomTarget, zoom, partitions }
 }
 
 type Props = {
   data: TopologyData
   activeModuleId: string | null
   onSelectModule: (id: string | null) => void
-  panPixels?: number
-  /** 히어로 캐러셀이 클래식 슬라이드에 있거나 탭이 백그라운드면 false — 렌더 루프 자체를 끈다 */
+  /** 라벨·버튼에 키보드 포커스나 포인터가 올라간 책상 */
+  focusedModuleId?: string | null
+  onFocusModule?: (id: string | null) => void
+  /** 화면 밖이거나 탭이 백그라운드면 false — 렌더 루프 자체를 끈다 */
   active?: boolean
+  /** 크게 보기·전체 화면 안내 — 확대와 이동까지 열고, 안내 로봇을 카메라가 따라간다 */
+  free?: boolean
+  /** 값이 바뀌면 처음 구도로 되돌린다 */
+  resetKey?: number
+  /** 부르면 그 배율만큼 확대·축소한다 */
+  zoomRef?: MutableRefObject<((factor: number) => void) | null>
+  labels?: MutableRefObject<Map<string, HTMLElement>>
+  /** 고른 로봇이 돌아앉아 건네는 말 */
+  greeting?: { title: string; detail: string }
+  onReady?: () => void
   /** 메뉴/하위 메뉴를 골라 안내 로봇이 문으로 걸어 나가는 중인 모듈 id */
   escortModuleId?: string | null
   /** 안내 로봇 말풍선 문구 — Canvas 밖(i18n 컨텍스트)에서 만들어 넘긴다 */
@@ -149,493 +340,127 @@ type Props = {
   onEscortExit?: () => void
 }
 
-function CameraFocus({
-  focusKey,
-  layout,
-  roomTarget,
-  cameraOffset,
-  baseZoom,
-  controlsRef,
-  escortRef,
-}: {
-  focusKey: string | null
-  layout: { position: THREE.Vector3; rotationY: number } | null
-  roomTarget: [number, number, number]
-  cameraOffset: THREE.Vector3
-  baseZoom: number
-  controlsRef: React.RefObject<OrbitControlsImpl | null>
-  /** 안내 로봇이 걷는 동안 그 월드 위치(참조) — null이면 평소 포커스 로직 */
-  escortRef: React.MutableRefObject<THREE.Vector3 | null>
-}) {
-  const { camera } = useThree()
-  const lastKey = useRef<string>("__init__")
-  const animating = useRef(true)
-  const desiredCam = useRef(cameraOffset.clone())
-  const desiredTarget = useRef(new THREE.Vector3(...roomTarget))
-  const desiredZoom = useRef(baseZoom)
-  const scratch = useRef(new THREE.Vector3())
-
+function ReadySignal({ onReady }: { onReady: () => void }) {
+  const frames = useRef(0)
   useFrame(() => {
-    const controls = controlsRef.current
-    if (!controls) return
-
-    const escortPos = escortRef.current
-    if (escortPos) {
-      // 로봇을 따라가는 동안은 사용자 조작을 끊고, 도착 판정 없이 계속 쫓는다.
-      // 끝난 뒤(다른 키로 바뀌면) 평소 포커스 로직이 다시 목표를 잡는다.
-      lastKey.current = "__escort__"
-      animating.current = true
-      controls.enabled = false
-      controls.enableDamping = false
-      const delta = (controls as OrbitControlsImpl & { sphericalDelta?: THREE.Spherical }).sphericalDelta
-      delta?.set(0, 0, 0)
-      desiredTarget.current.copy(escortPos)
-      desiredTarget.current.y += 0.5
-      desiredCam.current.copy(escortPos).add(ESCORT_WORLD_OFFSET)
-      desiredZoom.current = ESCORT_ZOOM
-      controls.target.lerp(desiredTarget.current, ESCORT_LERP)
-      camera.position.lerp(desiredCam.current, ESCORT_LERP)
-      const ortho = camera as THREE.OrthographicCamera
-      if (ortho.isOrthographicCamera) {
-        ortho.zoom = THREE.MathUtils.lerp(ortho.zoom, desiredZoom.current, ESCORT_LERP)
-        ortho.updateProjectionMatrix()
-      }
-      camera.lookAt(controls.target)
-      return
-    }
-
-    const key = focusKey ?? "__home__"
-    if (lastKey.current !== key) {
-      lastKey.current = key
-      animating.current = true
-      if (layout) {
-        scratch.current.copy(ROBOT_LOCAL).applyAxisAngle(Y_AXIS, layout.rotationY).add(layout.position)
-        desiredTarget.current.copy(scratch.current)
-        desiredTarget.current.y += 0.22
-        desiredCam.current.copy(scratch.current).add(FOCUS_WORLD_OFFSET)
-        desiredZoom.current = FOCUS_ZOOM
-      } else {
-        desiredTarget.current.set(...roomTarget)
-        desiredCam.current.copy(cameraOffset)
-        desiredZoom.current = baseZoom
-      }
-    }
-
-    const hold = Boolean(layout)
-    if (!hold && !animating.current) {
-      controls.enabled = true
-      controls.enableDamping = true
-      return
-    }
-
-    controls.enabled = false
-    controls.enableDamping = false
-    const delta = (controls as OrbitControlsImpl & { sphericalDelta?: THREE.Spherical }).sphericalDelta
-    delta?.set(0, 0, 0)
-
-    const k = animating.current ? LERP_FACTOR : 1
-    controls.target.lerp(desiredTarget.current, k)
-    camera.position.lerp(desiredCam.current, k)
-    const ortho = camera as THREE.OrthographicCamera
-    if (ortho.isOrthographicCamera) {
-      ortho.zoom = THREE.MathUtils.lerp(ortho.zoom, desiredZoom.current, k)
-      ortho.updateProjectionMatrix()
-    }
-    camera.lookAt(controls.target)
-
-    const arrived =
-      camera.position.distanceTo(desiredCam.current) < FOCUS_ARRIVE &&
-      controls.target.distanceTo(desiredTarget.current) < FOCUS_ARRIVE &&
-      Math.abs(ortho.zoom - desiredZoom.current) < 1.2
-    if (arrived) {
-      camera.position.copy(desiredCam.current)
-      controls.target.copy(desiredTarget.current)
-      ortho.zoom = desiredZoom.current
-      ortho.updateProjectionMatrix()
-      camera.lookAt(controls.target)
-      animating.current = false
-    }
+    if (++frames.current === 3) onReady()
   })
-  // 주의: useFrame(fn, 1)처럼 두 번째 인자에 0보다 큰 값을 주면 r3f가 "수동 렌더 모드"로
-  // 전환되어 매 프레임 자동으로 하던 gl.render() 호출을 멈춘다 — 절대 우선순위 인자를
-  // 주지 않는다(자세한 이유는 git 이력 참고, 한 번 이걸로 캔버스가 완전히 비어 보인 적 있음).
-
   return null
-}
-
-// 회전 중심(OrbitControls target)은 항상 방의 진짜 중심이어야 자연스럽게 도는데,
-// roomTarget 자체를 옮겨서 화면을 밀면 회전 중심도 같이 밀려 드래그가 어색해진다.
-// 대신 카메라의 위치·타깃은 그대로 두고 setViewOffset으로 "렌더링되는 창"만 옆으로
-// 밀어 화면상 위치만 이동시킨다 — 회전 중심은 항상 중앙에 남는다.
-function ViewportPan({ panPixels }: { panPixels: number }) {
-  const { camera, size } = useThree()
-
-  useEffect(() => {
-    const ortho = camera as THREE.OrthographicCamera
-    if (!ortho.isOrthographicCamera) return
-    if (panPixels === 0) {
-      ortho.clearViewOffset()
-    } else {
-      ortho.setViewOffset(size.width, size.height, -panPixels, 0, size.width, size.height)
-    }
-    ortho.updateProjectionMatrix()
-    return () => {
-      ortho.clearViewOffset()
-    }
-  }, [camera, size.width, size.height, panPixels])
-
-  return null
-}
-
-function OfficePlant({ position }: { position: [number, number, number] }) {
-  const tone = useTone()
-  return (
-    <group position={position}>
-      <mesh position={[0, 0.18, 0]}>
-        <cylinderGeometry args={[0.16, 0.13, 0.34, 12]} />
-        <meshStandardMaterial color={tone("#c17a4f")} roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0.5, 0]}>
-        <sphereGeometry args={[0.22, 10, 10]} />
-        <meshStandardMaterial color={tone("#6f9a5e")} roughness={0.8} />
-      </mesh>
-      <mesh position={[0.14, 0.62, 0.05]}>
-        <sphereGeometry args={[0.15, 10, 10]} />
-        <meshStandardMaterial color={tone("#7fac6c")} roughness={0.8} />
-      </mesh>
-      <mesh position={[-0.13, 0.58, -0.08]}>
-        <sphereGeometry args={[0.13, 10, 10]} />
-        <meshStandardMaterial color={tone("#5e8a50")} roughness={0.8} />
-      </mesh>
-    </group>
-  )
 }
 
 export function TopologyScene({
   data,
   activeModuleId,
   onSelectModule,
-  panPixels = 0,
+  focusedModuleId = null,
+  onFocusModule,
   active = true,
+  free = false,
+  resetKey = 0,
+  zoomRef,
+  labels,
+  greeting,
+  onReady,
   escortModuleId = null,
   escortSpeech,
   onEscortExit,
 }: Props) {
   const controlsRef = useRef<OrbitControlsImpl>(null)
-  const dragging = useRef(false)
-  const escortPositionRef = useRef<THREE.Vector3 | null>(null)
+  const escortPositionRef = useRef<Vector3 | null>(null)
   const doorOpenRef = useRef(0)
+  // 의자가 지금 향한 각도 — 돌아앉아 있던 로봇이 그 방향 그대로 일어나 안내를 시작한다
+  const chairYaws = useRef(new Map<string, number>())
+  const pressed = useRef<[number, number]>([0, 0])
   const documentVisible = useDocumentVisible()
   const dark = useTopologyDark()
-  const tone = useTone()
-  const palette = dark ? TOPOLOGY_PALETTE.dark : TOPOLOGY_PALETTE.light
-  const frameloop = active && documentVisible ? "always" : "never"
-
+  const [calm] = useState(prefersReducedMotion)
   const layout = useMemo(() => computeLayout(data.modules), [data.modules])
-  const deskLayout = layout.seats
-  const roomTarget = layout.roomTarget
 
-  const cameraOffset = useMemo(
-    () => new THREE.Vector3(roomTarget[0] + 8.4, roomTarget[1] + 6.8, roomTarget[2] + 8.4),
-    [roomTarget]
+  const escortModule = escortModuleId ? data.modules.find((module) => module.id === escortModuleId) : null
+  const escortSeat = escortModuleId ? layout.seats.get(escortModuleId) : null
+  const escortPath = useMemo(() => (escortSeat ? buildEscortPath(escortSeat, layout) : null), [escortSeat, layout])
+
+  const escortYaw = useMemo(
+    () => (escortModuleId ? chairYaws.current.get(escortModuleId) : undefined) ?? escortSeat?.yaw ?? 0,
+    [escortModuleId, escortSeat]
   )
 
-  const activeSeat = activeModuleId ? deskLayout.get(activeModuleId) ?? null : null
-  const activeLayout = activeSeat
-    ? { position: new THREE.Vector3(...activeSeat.position), rotationY: activeSeat.rotationY }
-    : null
-
-  // 방 프레임은 바닥 상판을 단일 기준 박스로 둔다.
-  // 뒷벽(TV)·옆벽(차트)은 그 테두리에 맞춰 붙이고, 두께만큼 안쪽에서 맞대어
-  // 꼭짓점이 벌어지거나 어긋나지 않게 한다.
-  const WALL_T = 0.06
-  const WALL_H = 2.2
-  const FLOOR_OVERHANG = 0.2
-  const floorWidth = layout.roomWidth
-  const floorDepth = layout.roomDepth
-  const floorMinZ = LEAD_Z - 1.1
-  const floorCenterZ = floorMinZ + floorDepth / 2
-  const floorMinX = -floorWidth / 2
-  const backWallZ = floorMinZ + WALL_T / 2
-  const sideWallX = floorMinX + WALL_T / 2
-  const floorMaxZ = floorMinZ + floorDepth
-
-  // 출입문 — 옆벽(화이트보드 벽)의 앞쪽, 마지막 팀원 열보다 앞에 둔다. 화이트보드
-  // (floorCenterZ+0.35 ± 0.75)와 앞 구석 공기청정기(floorMaxZ-0.4) 사이 빈 구간이다.
-  // 옆벽은 문 자리를 비우고 앞·뒤 두 토막 + 문 위 상인방 토막으로 나눠 그린다.
-  const lastRowZ = MEMBER_Z_START + Math.max(layout.numRows - 1, 0) * ROW_SPACING
-  const doorZ = THREE.MathUtils.clamp(lastRowZ + 1.45, floorMinZ + 2.2, floorMaxZ - 0.75)
-  const doorGapHalf = DOOR_WIDTH / 2 + DOOR_FRAME_T
-  const sideWallRearStart = floorMinZ + WALL_T
-  const sideWallRearEnd = doorZ - doorGapHalf
-  const sideWallFrontStart = doorZ + doorGapHalf
-  const sideWallFrontEnd = floorMaxZ
-  const doorLintelBottom = DOOR_HEIGHT + DOOR_FRAME_T
-  const doorInsideX = floorMinX + AISLE_MARGIN
-  const doorOutsideX = floorMinX - 0.85
-  // 팀장 책상 앞과 파티션 사이 복도 — 팀장 로봇이 문으로 갈 때 지나는 길
-  const leadPartitionZ = (LEAD_Z + MEMBER_Z_START) / 2 - 0.15
-  const leadCorridorZ = (LEAD_Z + 0.475 + (leadPartitionZ - 0.04)) / 2
-
-  const escortSeat = escortModuleId ? deskLayout.get(escortModuleId) ?? null : null
-  const escortIndex = escortModuleId ? data.modules.findIndex((module) => module.id === escortModuleId) : -1
-  const escortPath = useMemo(() => {
-    if (!escortSeat) return null
-    return buildEscortPath({
-      seat: escortSeat,
-      seatHeight: SEAT_HEIGHT,
-      robotLocalZ: ROBOT_SEAT_Z,
-      floor: { minX: floorMinX, maxX: floorMinX + floorWidth, minZ: floorMinZ, maxZ: floorMaxZ },
-      aisleMargin: AISLE_MARGIN,
-      door: { insideX: doorInsideX, outsideX: doorOutsideX, z: doorZ },
-      lead: escortSeat.wide ? { corridorZ: leadCorridorZ, halfWidth: LEAD_WIDTH / 2 } : null,
-    })
-  }, [escortSeat, floorMinX, floorWidth, floorMinZ, floorMaxZ, doorInsideX, doorOutsideX, doorZ, leadCorridorZ])
-
-  // 로봇청소기가 실제로 우회해야 할 고정 소품들의 위치 — 아래 JSX에 그대로 쓰는
-  // 좌표와 같은 값이어야 하므로 여기서 한 번만 정의해서 같이 쓴다.
-  const plantPos: [number, number, number] = [floorWidth / 2 - 0.5, 0, LEAD_Z - 0.1]
-  // 이 방은 벽이 두 개뿐이다(뒷벽=TV, 왼쪽 옆벽=화이트보드·책장) — 나머지 두
-  // 모서리(오른쪽 뒤·오른쪽 앞)는 등지고 설 벽이 없어 허허벌판에 놓인 것처럼
-  // 보였다(+ 오른쪽 뒤는 탕비 공간과도 붙어 있었다). 실제 벽이 있는 두 자리,
-  // 그것도 TV·화이트보드·책장·탕비실과 안 겹치는 빈 구간에만 둔다.
-  const purifierPositions: [number, number, number][] = [
-    [floorMinX + 0.4, 0, floorMinZ + 0.4], // 뒷벽 왼쪽 끝 — TV(x≈-0.7)에서 충분히 떨어진 구석
-    [floorMinX + 0.4, 0, floorMinZ + floorDepth - 0.4], // 옆벽 앞쪽 끝 — 화이트보드·책장에서 먼 구석
-  ]
-  // 팀장 자리(LEAD_Z) 옆, TV에서 봤을 때 왼쪽 벽(sideWallX)에 붙는 4단 책장
-  const bookshelfPos: [number, number, number] = [sideWallX + WALL_T / 2 + 0.14, 0, LEAD_Z]
-  // 팀장 로봇 우측 — 뒷벽에 붙인 탕비 카운터. 책상 끝(1.15)과 식물 사이.
-  const pantryPos: [number, number, number] = [2.22, 0, backWallZ + WALL_T / 2 + 0.26]
-
-  const vacuumObstacles: VacuumObstacle[] = [
-    { x: plantPos[0], z: plantPos[2], radius: 0.28 },
-    ...purifierPositions.map(([x, , z]) => ({ x, z, radius: 0.22 })),
-    { x: bookshelfPos[0], z: bookshelfPos[2], radius: 0.32 },
-    { x: pantryPos[0], z: pantryPos[2], radius: 0.42 },
-    {
-      x: pantryPos[0] + PANTRY_PURIFIER_OFFSET.x,
-      z: pantryPos[2] + PANTRY_PURIFIER_OFFSET.z,
-      radius: 0.24,
-    },
-  ]
-
-  // 1.75→1.5: 모바일도 이 씬을 띄우게 되면서 저가형 기기 GPU 필레이트 부담을
-  // 낮췄다 — 체감 해상도 차이는 거의 없고 프레임은 더 안정적이다.
   return (
     <Canvas
       orthographic
-      frameloop={frameloop}
-      camera={{
-        position: cameraOffset.toArray(),
-        zoom: layout.zoom,
-        near: 0.1,
-        far: 200,
-        up: [0, 1, 0],
+      flat
+      shadows="soft"
+      frameloop={active && documentVisible ? "always" : "never"}
+      camera={{ position: HOME_DIRECTION.map((v) => v * CAMERA_DISTANCE) as [number, number, number], zoom: 60, near: 0.1, far: 80 }}
+      dpr={[1, 2]}
+      gl={{ antialias: true, alpha: true }}
+      style={{ width: "100%", height: "100%", display: "block", cursor: focusedModuleId ? "pointer" : "grab" }}
+      onPointerDown={(event) => {
+        pressed.current = [event.clientX, event.clientY]
       }}
-      dpr={[1, 1.5]}
-      gl={{ antialias: true, alpha: false }}
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "block",
-        background: palette.background,
-        cursor: "grab",
-        touchAction: "none",
-      }}
-      onPointerDown={() => {
-        dragging.current = false
-      }}
-      onPointerMove={(event) => {
-        if (event.buttons) dragging.current = true
-      }}
-      onPointerMissed={() => {
-        if (!dragging.current) onSelectModule(null)
-      }}
-      onCreated={({ camera }) => {
-        camera.position.copy(cameraOffset)
-        camera.lookAt(...roomTarget)
-        camera.updateProjectionMatrix()
+      onPointerMissed={(event) => {
+        if (Math.hypot(event.clientX - pressed.current[0], event.clientY - pressed.current[1]) <= 6) onSelectModule(null)
       }}
     >
-      <color attach="background" args={[palette.background]} />
-      <ViewportPan panPixels={panPixels} />
       <OrbitControls
         ref={controlsRef}
         makeDefault
         enableDamping
         dampingFactor={0.08}
-        enablePan
+        enabled={!escortModuleId}
         minPolarAngle={0.28}
         maxPolarAngle={Math.PI / 2 - 0.04}
-        minZoom={40}
-        maxZoom={180}
       />
-      <CameraFocus
-        focusKey={activeModuleId}
-        layout={activeLayout}
-        roomTarget={roomTarget}
-        cameraOffset={cameraOffset}
-        baseZoom={layout.zoom}
+      <CameraRig
+        layout={layout}
+        selectedId={escortModuleId ? null : activeModuleId}
+        free={free}
+        resetKey={resetKey}
+        calm={calm}
         controlsRef={controlsRef}
         escortRef={escortPositionRef}
+        zoomRef={zoomRef}
+        escorting={Boolean(escortModuleId)}
       />
+      {labels ? <LabelProjector layout={layout} labels={labels} /> : null}
+      {onReady ? <ReadySignal onReady={onReady} /> : null}
 
-      {/* 다크: 밤 사무실 — 차가운 달빛 톤의 약한 환경광 + TV에서 새는 푸른 빛 */}
-      {dark ? (
-        <>
-          <hemisphereLight args={["#9fb2d8", "#2a231d", 0.62]} />
-          <directionalLight position={[7, 10, 5]} intensity={0.55} color="#b8c6ee" />
-          <directionalLight position={[-6, 3, -4]} intensity={0.12} color="#8fa0d0" />
-          {/* 책상 스탠드(책상마다 하나)가 따뜻한 빛을 맡으므로 방 전체용은 TV 불빛만 둔다 */}
-          <pointLight position={[-0.7, 1.6, LEAD_Z - 0.4]} intensity={3.2} distance={7} color="#7ea2ff" />
-        </>
-      ) : (
-        <>
-          <hemisphereLight args={["#fff8ee", "#cbbba4", 1]} />
-          <directionalLight position={[7, 10, 5]} intensity={1.05} />
-          <directionalLight position={[-6, 3, -4]} intensity={0.22} />
-        </>
-      )}
-
-      {/* 바닥 — 끝없는 평면 대신 두께가 있는 플랫폼으로 경계를 뚜렷하게 준다.
-          아이소메트릭 카메라에서 이 사각 플랫폼은 마름모(다이아몬드) 형태로 보인다.
-          루트 메뉴 수(책상 수·줄 수)에 맞춰 폭과 깊이가 함께 늘고 준다. */}
-      <mesh position={[0, -0.09, floorCenterZ]}>
-        <boxGeometry args={[floorWidth + FLOOR_OVERHANG * 2, 0.14, floorDepth + FLOOR_OVERHANG * 2]} />
-        <meshStandardMaterial color={palette.floorBase} roughness={0.9} />
-      </mesh>
-      <HexFloorTop
-        position={[0, -0.02, floorCenterZ]}
-        width={floorWidth}
-        depth={floorDepth}
-        baseColor={palette.floorTop}
-        edgeColor={palette.floorTop}
-        lineColor={palette.tileLine}
-        variance={palette.tileVariance}
-        seamGlow={palette.seamGlow}
-      />
-
-      {/* 뒷벽(TV) + 옆벽(화이트보드) — 바닥 상판 테두리에 맞춘 반투명 가벽.
-          옆벽은 뒷벽 두께만큼 짧게 해서 코너에서 맞댄다. */}
-      <mesh position={[0, WALL_H / 2, backWallZ]}>
-        <boxGeometry args={[floorWidth, WALL_H, WALL_T]} />
-        <meshStandardMaterial color={palette.wall} transparent opacity={palette.wallOpacity} roughness={0.15} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[sideWallX, WALL_H / 2, (sideWallRearStart + sideWallRearEnd) / 2]}>
-        <boxGeometry args={[WALL_T, WALL_H, sideWallRearEnd - sideWallRearStart]} />
-        <meshStandardMaterial color={palette.wall} transparent opacity={palette.wallOpacity} roughness={0.15} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[sideWallX, WALL_H / 2, (sideWallFrontStart + sideWallFrontEnd) / 2]}>
-        <boxGeometry args={[WALL_T, WALL_H, sideWallFrontEnd - sideWallFrontStart]} />
-        <meshStandardMaterial color={palette.wall} transparent opacity={palette.wallOpacity} roughness={0.15} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[sideWallX, (doorLintelBottom + WALL_H) / 2, doorZ]}>
-        <boxGeometry args={[WALL_T, WALL_H - doorLintelBottom, doorGapHalf * 2]} />
-        <meshStandardMaterial color={palette.wall} transparent opacity={palette.wallOpacity} roughness={0.15} side={THREE.DoubleSide} />
-      </mesh>
-
-      {/* 출입문 — 옆벽 앞쪽. 메뉴를 고르면 안내 로봇이 이 문으로 나가고 화면이 전환된다 */}
-      <TopologyDoor position={[sideWallX, 0, doorZ]} openRef={doorOpenRef} />
-
-      {/* TV — 팀장 책상 뒤(팀장 자리가 있을 때). "팀장이 TV 등지고 앉는다"는 요청의 기준점 */}
-      <group position={[-0.7, 1.55, backWallZ + WALL_T / 2 + 0.01]}>
-        <mesh>
-          <boxGeometry args={[1.5, 0.85, 0.06]} />
-          <meshStandardMaterial color="#201e1c" roughness={0.4} />
-        </mesh>
-        <mesh position={[0, 0, 0.035]}>
-          <boxGeometry args={[1.36, 0.72, 0.02]} />
-          <meshStandardMaterial color="#15131a" emissive={dark ? "#3d5a9a" : "#4a4038"} emissiveIntensity={dark ? 0.9 : 0.5} />
-        </mesh>
-        <Html position={[0, 0, 0.05]} center occlude={false} className="pointer-events-none select-none">
-          <div className="whitespace-nowrap text-[11px] font-bold tracking-wide text-white/90">DevDeck</div>
-        </Html>
-      </group>
-
-      {/* 화이트보드 — 옆벽에 붙여 +x 방향(방 안쪽)을 바라보게 한다 */}
-      <group position={[sideWallX + WALL_T / 2 + 0.01, 1.35, floorCenterZ + 0.35]}>
-        <mesh>
-          <boxGeometry args={[0.05, 1.0, 1.5]} />
-          <meshStandardMaterial color={tone("#f7f4ee")} roughness={0.6} />
-        </mesh>
-        {[0.26, 0.4, 0.32].map((h, index) => (
-          <mesh key={index} position={[0.035, -0.32 + h / 2, -0.35 + index * 0.35]}>
-            <boxGeometry args={[0.02, h, 0.22]} />
-            <meshStandardMaterial color={["#c4a574", "#6b4f3a", "#1a1614"][index]} />
-          </mesh>
-        ))}
-      </group>
-
-      {/* 파티션 — 팀장 구역과 팀원 구역 사이 (팀장 자리가 있을 때만) */}
-      {layout.hasLead ? (
-        <mesh position={[0, 0.55, (LEAD_Z + MEMBER_Z_START) / 2 - 0.15]}>
-          <boxGeometry args={[Math.max(floorWidth - 1.6, 2.0), 0.9, 0.08]} />
-          <meshStandardMaterial color={palette.partition} roughness={0.75} />
-        </mesh>
-      ) : null}
-
-      {/* 파티션 — 마주보는 책상 사이(페어가 채워진 자리만) */}
-      {layout.partitions.map((partition, index) => (
-        <mesh key={index} position={[partition.x, 0.55, partition.z]}>
-          <boxGeometry args={[0.08, 0.9, 1.7]} />
-          <meshStandardMaterial color={palette.partition} roughness={0.75} />
-        </mesh>
-      ))}
-
-      <OfficePlant position={plantPos} />
-
-      {/* 4단 책장 — 팀장 자리 옆 왼쪽 벽(TV에서 바라봤을 때 왼쪽) */}
-      <TopologyBookshelf position={bookshelfPos} />
-
-      {/* 탕비 공간 — 팀장 로봇 우측, 뒷벽에 붙인 카운터 + 커피머신 + 정수기 */}
-      <TopologyPantry position={pantryPos} />
-
-      {/* 로봇청소기 — 벽 안쪽 테두리를 따라 방을 도는 순찰 경로(정적 오브젝트가
-          아니라 useFrame으로 매 프레임 이동). 책상 구역(ROOM_MARGIN)과 안 겹치고,
-          공기청정기·식물·책장과는 obstacles로 넘겨 살짝 우회하게 한다. */}
-      <TopologyRobotVacuum
-        floorMinX={floorMinX}
-        floorWidth={floorWidth}
-        floorMinZ={floorMinZ}
-        floorDepth={floorDepth}
-        obstacles={vacuumObstacles}
-      />
-
-      {/* 공기청정기 2대 — 실제 벽이 있고 다른 가구와 안 겹치는 두 구석에만 */}
-      {purifierPositions.map((pos, index) => (
-        <TopologyAirPurifier key={index} position={pos} />
-      ))}
+      <Lights dark={dark} layout={layout} moving={Boolean(escortModuleId ?? activeModuleId)} />
+      <OfficeFloor layout={layout} />
+      <OfficeRoom layout={layout} dark={dark} />
+      {/* 메뉴를 고르면 안내 로봇이 이 문으로 나가고 화면이 전환된다 */}
+      <TopologyDoor position={[-HALF_W + WALL_T / 2, 0, layout.doorZ]} openRef={doorOpenRef} dark={dark} />
+      <TopologyRobotVacuum z={layout.minZ + 1.8} calm={calm} />
 
       {data.modules.map((module, index) => {
-        const seat = deskLayout.get(module.id)
+        const seat = layout.seats.get(module.id)
         if (!seat) return null
         return (
-          <TopologyDesk
+          <OfficeDesk
             key={module.id}
             module={module}
-            color={TINT_COLOR[module.tint]}
-            position={new THREE.Vector3(...seat.position)}
-            rotationY={seat.rotationY}
-            wide={seat.wide}
-            active={activeModuleId === module.id}
-            skinIndex={index}
+            seat={seat}
+            index={index}
+            focused={focusedModuleId === module.id}
+            active={activeModuleId === module.id && !escortModuleId}
+            greeting={greeting}
+            chairYaws={chairYaws}
             robotHidden={escortModuleId === module.id}
-            onSelect={() => {
-              if (module.vacant) return
-              onSelectModule(activeModuleId === module.id ? null : module.id)
-            }}
+            calm={calm}
+            onHover={(id) => onFocusModule?.(id)}
+            onSelect={() => onSelectModule(activeModuleId === module.id ? null : module.id)}
           />
         )
       })}
 
-      {/* 안내 로봇 — 선택한 책상의 로봇이 스툴에서 내려와 문까지 걸어 나간다.
+      {/* 안내 로봇 — 선택한 책상의 로봇이 의자에서 내려와 문까지 걸어 나간다.
           좌석 로봇은 robotHidden으로 비우고, 월드 좌표에서 따로 움직인다. */}
-      {escortPath && escortModuleId && onEscortExit ? (
+      {escortPath && escortSeat && escortModule && onEscortExit ? (
         <TopologyEscortRobot
-          key={escortModuleId}
+          key={escortModule.id}
           path={escortPath}
-          skinIndex={Math.max(escortIndex, 0)}
+          kind={escortModule.kind}
+          yaw={escortYaw}
           speechTitle={escortSpeech?.title ?? ""}
           speechDetail={escortSpeech?.detail ?? ""}
           doorOpenRef={doorOpenRef}

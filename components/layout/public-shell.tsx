@@ -2,19 +2,14 @@ import type { ReactNode } from "react"
 import { Suspense } from "react"
 import { PublicFooter } from "@/components/layout/public-footer"
 import { PublicHeader } from "@/components/layout/public-header"
-import { NoticePopupLauncher } from "@/components/layout/notice-popup"
 import { PortfolioAskWidget } from "@/components/portfolio-assistant/portfolio-ask-widget"
 import { currentViewer } from "@/lib/boards/access"
-import { parseNoticePopupMode } from "@/lib/boards/notice-popup-window"
-import { getNoticePopupPost } from "@/lib/boards/community"
-import { getT } from "@/lib/i18n/dictionary"
-import { getSiteSettings } from "@/lib/site/settings"
 
 function HeaderFallback() {
   return (
     <>
-      <header className="fixed inset-x-0 top-0 z-50 h-14 border-b bg-background/80 backdrop-blur" />
-      <div className="h-14 shrink-0" aria-hidden />
+      <header className="fixed inset-x-0 top-0 z-50 h-14 border-b bg-card lg:h-[4.75rem]" />
+      <div className="h-14 shrink-0 lg:h-[4.75rem]" aria-hidden />
     </>
   )
 }
@@ -34,9 +29,6 @@ export function PublicShell({ children }: { children: ReactNode }) {
         </Suspense>
       </div>
       <Suspense fallback={null}>
-        <NoticePopupSlot />
-      </Suspense>
-      <Suspense fallback={null}>
         <PortfolioAskSlot />
       </Suspense>
     </div>
@@ -46,17 +38,4 @@ export function PublicShell({ children }: { children: ReactNode }) {
 async function PortfolioAskSlot() {
   const viewer = await currentViewer()
   return <PortfolioAskWidget signedIn={viewer.role !== "visitor"} />
-}
-
-async function NoticePopupSlot() {
-  const [post, settings] = await Promise.all([getNoticePopupPost(), getSiteSettings()])
-  if (!post) return null
-  const { t } = await getT()
-  return (
-    <NoticePopupLauncher
-      post={post}
-      mode={parseNoticePopupMode(settings.noticePopupMode)}
-      label={t("mega.community.notice")}
-    />
-  )
 }

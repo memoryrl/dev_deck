@@ -1,24 +1,11 @@
 "use client"
 
-import { Inter, Public_Sans } from "next/font/google"
 import { HttpErrorView } from "@/components/errors/http-error-view"
 import { ThemeProvider } from "@/components/layout/theme-provider"
 import { t, type Messages } from "@/lib/i18n/t"
-import { cn } from "@/lib/utils"
 import ko from "@/locales/ko.json"
+import "./fonts/pretendard/pretendard.css"
 import "./globals.css"
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-})
-const publicSans = Public_Sans({
-  subsets: ["latin"],
-  variable: "--font-public-sans",
-  weight: ["700", "800"],
-  display: "swap",
-})
 
 export default function GlobalError({
   error,
@@ -32,7 +19,7 @@ export default function GlobalError({
 
   return (
     <html lang="ko">
-      <body className={cn("min-h-screen font-sans", inter.variable, publicSans.variable)}>
+      <body className={"min-h-screen font-sans"}>
         <ThemeProvider>
           <div className="flex min-h-screen items-center">
             <HttpErrorView

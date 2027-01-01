@@ -1,318 +1,585 @@
 "use client"
 
+import dynamic from "next/dynamic"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
+  Component,
+  useCallback,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
-import { useThemeConfig } from "@/components/theme/theme-config-provider"
+import { createPortal } from "react-dom"
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, Minus, Plus, RotateCcw, X } from "lucide-react"
 import { useI18n } from "@/components/i18n/i18n-provider"
-import { HeroVisual } from "@/components/landing/hero-visual"
-import { TopologyPanel } from "@/components/landing/hero-topology/topology-panel"
+import { computeLayout, labelAnchor, OVERSCAN, projectHome } from "@/components/landing/hero-topology/office-layout"
+import { useThemeConfig } from "@/components/theme/theme-config-provider"
+import { Button } from "@/components/ui/button"
+import { lockDocumentScroll } from "@/lib/dom/lock-scroll"
+import { supportsWebGL } from "@/lib/dom/webgl"
+import {
+  escortLinkClick,
+  escortTargetLabel,
+  isExternalHref,
+  registerEscortHandler,
+  resolveEscortModule,
+  warmRoute,
+} from "@/lib/landing/escort-bus"
+import { wheelPassesToPageScroll } from "@/components/landing/hero-topology/topology-wheel"
+import { DESK_COLOR, type DeskKind, type TopologyData, type TopologyModuleNode } from "@/lib/landing/topology-modules"
 import { cn } from "@/lib/utils"
-import type { TopologyData } from "@/lib/landing/topology"
 
-const STORAGE_KEY = "devdeck:landing-hero-view"
-const DESKTOP_QUERY = "(min-width: 768px)"
-const DRAG_START_PX = 8
-const DRAG_COMMIT_RATIO = 0.18
-// 스크롤 전환: 히어로가 헤더 아래에 붙은 채(sticky) 이 거리만큼 스크롤하는 동안 사무실로 넘어간다.
-const STICKY_TOP_PX = 56
-const SCROLL_HOLD = 0.1 // 앞뒤로 이만큼은 전환 없이 머문다
+const TopologyScene = dynamic(
+  () => import("@/components/landing/hero-topology/topology-scene").then((mod) => mod.TopologyScene),
+  { ssr: false }
+)
 
-type Slide = 0 | 1
+// 연결점(로봇 머리 위)에서 라벨 중심까지 — 머리와 모니터를 가리지 않게 책상마다 옆으로 비킨다(px)
+const LABEL_OFFSET: Record<DeskKind, [number, number]> = {
+  prompt: [-62, -61],
+  career: [-29, -69],
+  games: [-13, -50],
+  community: [23, -58],
+  admin: [0, -48],
+}
+// 로봇이 문 밖으로 사라진 뒤 화면을 덮는 베일이 다 차오르는 시간 — CSS(.topology-leave-veil)와 맞춘다
+const LEAVE_VEIL_MS = 420
+const DESKTOP_QUERY = "(min-width: 1024px)"
 
-function HeroBlobs() {
+type Escort = { moduleId: string; href: string; label: string }
+
+/** 3D가 도중에 실패해도 포스터와 메뉴는 그대로 남긴다 */
+class SceneBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch() {
+    this.props.onError()
+  }
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+function Dot({ kind, className }: { kind: DeskKind; className?: string }) {
+  return <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", className)} style={{ backgroundColor: DESK_COLOR[kind] }} />
+}
+
+/** 고른 책상의 설명과 바로가기 */
+function DeskDetail({
+  module,
+  className,
+  onClose,
+}: {
+  module: TopologyModuleNode
+  className?: string
+  onClose: () => void
+}) {
+  const { t } = useI18n()
+  const titleId = useId()
+  const links = module.items.length > 0 ? module.items : [{ id: module.id, label: t("landing.openModule"), href: module.href, meta: null }]
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0">
-      <div className="absolute -left-24 -top-28 size-[32rem] rounded-full bg-[radial-gradient(circle,hsl(var(--lux-sand)/0.9),transparent_64%)] blur-2xl" />
-      <div className="absolute -right-16 top-0 size-[28rem] rounded-full bg-[radial-gradient(circle,hsl(var(--lux-champagne)/0.28),transparent_64%)] blur-2xl" />
-      <div className="absolute bottom-0 left-1/3 size-[22rem] rounded-full bg-[radial-gradient(circle,hsl(var(--lux-cognac)/0.16),transparent_64%)] blur-2xl" />
-    </div>
+    <section
+      data-desk-detail=""
+      data-escort-handled=""
+      aria-labelledby={titleId}
+      className={cn("animate-in fade-in slide-in-from-bottom-2 rounded-2xl border bg-card p-5 text-card-foreground duration-200 sm:p-6", className)}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h2 id={titleId} tabIndex={-1} className="flex items-center gap-2.5 text-xl font-bold outline-none lg:text-2xl">
+          <Dot kind={module.kind} />
+          {module.label}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="-mr-2 -mt-2 inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {t("common.close")}
+        </button>
+      </div>
+      <p className="mt-2 break-keep text-[0.9375rem] leading-7 text-muted-foreground">{module.guideDescription}</p>
+      <ul className="mt-3 grid grid-cols-2 gap-x-4 lg:mt-5 lg:grid-cols-1 lg:divide-y">
+        {links.map((item) => (
+          <li key={item.id}>
+            <Link
+              href={item.href}
+              onClick={(event) => escortLinkClick(event, { href: item.href, label: item.label, menuId: module.id })}
+              className="group flex min-h-12 items-center gap-3 break-keep font-semibold text-primary hover:underline lg:justify-between lg:text-[1.0625rem]"
+            >
+              {item.label}
+              <ArrowRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
-// 좌측 카피는 고정. 클래식은 히어로 전체 위에 카드를 우측 하단에 얹고, 토폴로지는
-// 같은 히어로 박스 전체를 3D 오피스로 채운다. 캔버스·팝업 위 드래그는 캐러셀이
-// 가로채지 않고, 세로 이동이 가로보다 크면(스크롤 의도) 스와이프 자체를 포기해서
-// 모바일 세로 스크롤과도 부딪히지 않는다.
-export function HeroSection({
-  topology,
-  background,
-  children,
-}: {
-  topology: TopologyData
-  /** 클래식 슬라이드 바닥에 깔 배경. 없으면 기존 그라디언트 블롭을 쓴다. */
-  background?: ReactNode
-  children: ReactNode
-}) {
+/**
+ * 홈 첫 화면 — 왼쪽 소개, 오른쪽 3D 사무실. 책상을 고르면 소개 자리가 그 메뉴의 설명으로 바뀐다.
+ * 포스터와 라벨이 먼저 뜨고, 같은 크기로 실제 3D 장면이 뒤따른다(모바일은 처음 건드릴 때).
+ * 3D를 못 쓰는 환경에서도 포스터 위 메뉴와 상세는 그대로 동작한다.
+ */
+export function HeroSection({ topology, children }: { topology: TopologyData; children: ReactNode }) {
   const { t } = useI18n()
-  // 테마 설정에서 3D 토폴로지 슬라이드를 끄면 클래식 히어로만 보여준다(캐러셀 조작도 숨김).
-  const { heroTopology: topologyEnabled, heroTransition } = useThemeConfig().config
-  const scrollMode = topologyEnabled && heroTransition === "scroll"
-  const [slide, setSlide] = useState<Slide>(0)
-  const [visitedTopology, setVisitedTopology] = useState(false)
-  const [isDesktop, setIsDesktop] = useState(false)
-  const [isDragging, setIsDragging] = useState(false)
-  const [dragOffset, setDragOffset] = useState(0)
-  const [scrollProgress, setScrollProgress] = useState(0)
+  const router = useRouter()
+  const { config } = useThemeConfig()
+  const desks = useMemo(() => topology.modules.filter((module) => !module.vacant), [topology.modules])
+  const layout = useMemo(() => computeLayout(topology.modules), [topology.modules])
 
-  const runwayRef = useRef<HTMLDivElement>(null)
-  const heroRef = useRef<HTMLDivElement>(null)
-  const trackRef = useRef<HTMLDivElement>(null)
-  const drag = useRef<{
-    startX: number
-    startY: number
-    pointerId: number
-    dragging: boolean
-    aborted: boolean
-    offset: number
-  } | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [resetKey, setResetKey] = useState(0)
+  const [scene, setScene] = useState<"poster" | "loading" | "ready" | "failed">("poster")
+  const [onScreen, setOnScreen] = useState(true)
+  const [escort, setEscort] = useState<Escort | null>(null)
+  const [leaving, setLeaving] = useState(false)
+
+  const stageRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const labels = useRef(new Map<string, HTMLElement>())
+  const zoomRef = useRef<((factor: number) => void) | null>(null)
+  const navigated = useRef(false)
+  const leaveTimer = useRef<number | null>(null)
+  const active = desks.find((module) => module.id === activeId) ?? null
+  const live = scene === "loading" || scene === "ready"
+
+  const loadScene = useCallback(() => {
+    if (!config.heroTopology) return
+    setScene((current) => (current === "poster" ? (supportsWebGL() ? "loading" : "failed") : current))
+  }, [config.heroTopology])
+
+  // 데스크톱은 첫 화면이 다 그려져 한가해지면 3D로 바꾼다. 모바일은 사무실을 건드릴 때 불러온다
+  useEffect(() => {
+    if (!window.matchMedia(DESKTOP_QUERY).matches) return
+    if (!("requestIdleCallback" in window)) {
+      const timer = globalThis.setTimeout(loadScene, 1200)
+      return () => globalThis.clearTimeout(timer)
+    }
+    const idle = window.requestIdleCallback(loadScene, { timeout: 3000 })
+    return () => window.cancelIdleCallback(idle)
+  }, [loadScene])
 
   useEffect(() => {
-    const media = window.matchMedia(DESKTOP_QUERY)
-    const sync = () => setIsDesktop(media.matches)
-    sync()
-    media.addEventListener("change", sync)
-    return () => media.removeEventListener("change", sync)
+    const stage = stageRef.current
+    if (!stage) return
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting), { rootMargin: "80px" })
+    observer.observe(stage)
+    return () => observer.disconnect()
   }, [])
 
-  // 마지막으로 보던 슬라이드 복원 — 이제 모바일에서도 같은 캐러셀을 쓰므로
-  // 화면 크기와 무관하게 한 번만 복원한다(예전엔 데스크톱 전용이었다).
+  // 캔버스와 라벨이 있는 프레임에서만 휠 확대를 받는다. 홈 배율의 아래 휠은 페이지 스크롤로 넘긴다
   useEffect(() => {
-    if (!topologyEnabled) {
-      setSlide(0)
-      return
+    const frame = frameRef.current
+    if (!frame || scene !== "ready") return
+    const onWheel = (event: WheelEvent) => {
+      const canvas = frame.querySelector("canvas")
+      if (!canvas) return
+      if (wheelPassesToPageScroll(event, canvas, { free: expanded, escort: Boolean(escort) })) return
+      event.preventDefault()
+      if (event.target instanceof Node && canvas.contains(event.target)) return
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", {
+          bubbles: true,
+          cancelable: true,
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+          deltaMode: event.deltaMode,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+        })
+      )
     }
-    if (scrollMode) return
-    try {
-      if (window.localStorage.getItem(STORAGE_KEY) === "topology") {
-        setSlide(1)
-        setVisitedTopology(true)
-      }
-    } catch {
-      // localStorage 접근 불가(프라이빗 모드 등) — 기본값(클래식) 유지
-    }
-  }, [topologyEnabled, scrollMode])
+    frame.addEventListener("wheel", onWheel, { passive: false })
+    return () => frame.removeEventListener("wheel", onWheel)
+  }, [scene, escort, expanded])
 
-  // 스크롤 전환 — 러너웨이(바깥 박스)가 헤더 아래에 닿은 뒤 지나간 거리 비율을 0~1로 만든다.
+  function buttonOf(id: string) {
+    const buttons = rootRef.current?.querySelectorAll<HTMLElement>(`[data-desk="${CSS.escape(id)}"]`) ?? []
+    return [...buttons].find((button) => button.offsetParent !== null)
+  }
+
+  function select(id: string | null, byKeyboard = false) {
+    if (escort) return
+    if (id) loadScene()
+    const previous = activeId
+    setActiveId(id)
+    if (id && byKeyboard) {
+      // 키보드로 골랐으면 바로 상세를 읽을 수 있게 제목으로 옮긴다
+      requestAnimationFrame(() => {
+        const details = rootRef.current?.querySelectorAll<HTMLElement>("[data-desk-detail]") ?? []
+        const shown = [...details].find((detail) => detail.offsetParent !== null)
+        shown?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: expanded })
+      })
+    }
+    if (!id && previous) requestAnimationFrame(() => buttonOf(previous)?.focus({ preventScroll: true }))
+  }
+
+  function resetView() {
+    if (activeId) select(null)
+    setResetKey((key) => key + 1)
+  }
+
+  const collapse = useCallback(() => {
+    setExpanded(false)
+    requestAnimationFrame(() => expandButton.current?.focus({ preventScroll: true }))
+  }, [])
+
+  // Esc: 상세 → 크게 보기 순서로 닫는다
+  const escapeRef = useRef<() => void>(() => {})
+  escapeRef.current = () => {
+    if (escort) return
+    if (activeId) select(null)
+    else if (expanded) collapse()
+  }
+  const listening = Boolean(activeId) || expanded
   useEffect(() => {
-    if (!scrollMode) {
-      setScrollProgress(0)
-      return
+    if (!listening) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) escapeRef.current()
     }
-    let frame = 0
-    const sync = () => {
-      frame = 0
-      const box = runwayRef.current
-      if (!box) return
-      const rect = box.getBoundingClientRect()
-      const distance = rect.height - (heroRef.current?.clientHeight ?? 0)
-      const raw = distance > 0 ? (STICKY_TOP_PX - rect.top) / distance : 0
-      const progress = Math.min(1, Math.max(0, (raw - SCROLL_HOLD) / (1 - 2 * SCROLL_HOLD)))
-      setScrollProgress((prev) => (Math.abs(prev - progress) < 0.002 ? prev : progress))
-      if (progress > 0) setVisitedTopology(true)
-    }
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(sync)
-    }
-    sync()
-    window.addEventListener("scroll", onScroll, { passive: true })
-    window.addEventListener("resize", onScroll)
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [listening])
+
+  useEffect(() => {
+    if (!expanded) return
+    const unlock = lockDocumentScroll()
+    stageRef.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true })
+    return unlock
+  }, [expanded])
+
+  // 챗봇 버튼이 상세나 큰 화면을 가리지 않게 접는다(globals.css)
+  useEffect(() => {
+    const root = document.documentElement
+    if (expanded) root.dataset.deskOpen = "full"
+    else if (activeId) root.dataset.deskOpen = "inline"
     return () => {
-      if (frame) cancelAnimationFrame(frame)
-      window.removeEventListener("scroll", onScroll)
-      window.removeEventListener("resize", onScroll)
+      delete root.dataset.deskOpen
     }
-  }, [scrollMode])
+  }, [expanded, activeId])
 
-  function commit(next: Slide) {
-    setSlide(next)
-    if (next === 1) setVisitedTopology(true)
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next === 1 ? "topology" : "classic")
-    } catch {
-      // 저장 실패는 무시 — 이번 방문 동안의 전환 자체는 정상 동작
-    }
-  }
+  // 라벨 대신 아래쪽 버튼을 쓰는 폭에서는 사무실이 보이는 동안에도 챗봇 버튼을 접는다(globals.css)
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-office-on", onScreen)
+    return () => document.documentElement.removeAttribute("data-office-on")
+  }, [onScreen])
 
-  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!topologyEnabled || scrollMode) return
-    const target = event.target as HTMLElement
-    if (target.closest("a, button, canvas, .topology-dock")) return
-    drag.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      pointerId: event.pointerId,
-      dragging: false,
-      aborted: false,
-      offset: 0,
-    }
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const state = drag.current
-    if (!state || state.aborted) return
-    const deltaX = event.clientX - state.startX
-    const deltaY = event.clientY - state.startY
-
-    if (!state.dragging) {
-      // 세로 이동이 가로보다 크면 스크롤 의도로 보고 이 제스처를 포기한다 —
-      // preventDefault를 안 해서 브라우저 기본 세로 스크롤이 그대로 진행된다.
-      if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > DRAG_START_PX) {
-        state.aborted = true
-        return
-      }
-      if (Math.abs(deltaX) < DRAG_START_PX) return
-      state.dragging = true
-      setIsDragging(true)
-      event.currentTarget.setPointerCapture(state.pointerId)
-      if (deltaX < 0) setVisitedTopology(true)
-    }
-
+  function trapFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!expanded || event.key !== "Tab" || !stageRef.current) return
+    const items = [...stageRef.current.querySelectorAll<HTMLElement>("button, a[href]")].filter((item) => item.offsetParent !== null)
+    const edge = event.shiftKey ? items[0] : items.at(-1)
+    // 빈 곳을 눌러 초점이 대화상자 자체에 있을 때도 밖으로 새지 않게 한다
+    if (document.activeElement !== edge && !(event.shiftKey && document.activeElement === stageRef.current)) return
     event.preventDefault()
-    const atStart = slide === 0 && deltaX > 0
-    const atEnd = slide === 1 && deltaX < 0
-    state.offset = atStart || atEnd ? deltaX * 0.35 : deltaX
-    setDragOffset(state.offset)
+    ;(event.shiftKey ? items.at(-1) : items[0])?.focus()
   }
 
-  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    const state = drag.current
-    drag.current = null
-    if (!state?.dragging) return
-
-    setIsDragging(false)
-    setDragOffset(0)
-    try {
-      event.currentTarget.releasePointerCapture(state.pointerId)
-    } catch {
-      // 이미 해제된 경우 무시
-    }
-
-    const width = trackRef.current?.clientWidth || 1
-    const ratio = state.offset / width
-    if (ratio < -DRAG_COMMIT_RATIO && slide === 0) commit(1)
-    else if (ratio > DRAG_COMMIT_RATIO && slide === 1) commit(0)
-  }
-
-  const width = trackRef.current?.clientWidth || 1
-  const dragPercent = (dragOffset / width) * 100
-  const activeSlide: Slide = scrollMode ? (scrollProgress > 0.5 ? 1 : 0) : slide
-  const translatePercent = scrollMode ? -scrollProgress * 100 : -slide * 100 + dragPercent
-  const topologyProgress = scrollMode ? scrollProgress : Math.min(1, Math.max(0, slide - dragPercent / 100))
-  const veilStyle = {
-    opacity: topologyProgress,
-    transition: isDragging ? "none" : "opacity 0.35s ease-out",
-  } as const
-
-  const hero = (
-    <div
-      ref={heroRef}
-      className={cn(
-        "relative h-[560px] touch-pan-y overflow-x-clip md:h-[640px]",
-        isDragging && "select-none [&_*]:cursor-grabbing"
-      )}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-    >
-      <div className="absolute inset-0 overflow-hidden">
-        <div
-          ref={trackRef}
-          className={cn("flex h-full w-full", !isDragging && !scrollMode && "transition-transform duration-350 ease-out")}
-          style={{ transform: `translateX(${translatePercent}%)` }}
-        >
-          <div className="relative h-full w-full shrink-0">
-            {background ?? <HeroBlobs />}
-            <HeroVisual />
-          </div>
-          <div className="relative h-full w-full shrink-0">
-            {visitedTopology ? (
-              <TopologyPanel
-                data={topology}
-                className="h-full"
-                panPixels={isDesktop ? 100 : 0}
-                active={activeSlide === 1}
-              />
-            ) : (
-              <div className="h-full bg-[#efe6d8] dark:bg-[#1d1a17]" />
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 카피는 항상 absolute — 화면 크기와 무관하게 히어로 박스 높이(h-[560px]/
-          md:h-[640px])에 영향을 주지 않는다. 이전엔 모바일에서 카피가 일반 흐름
-          안에 있어서 그 높이가 곧 히어로 박스 높이였는데(토폴로지가 없었으니
-          가능했던 방식), 이제 모바일에도 고정 높이 캔버스가 필요해서 그 전제가
-          깨졌다. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 mx-auto max-w-6xl px-5 pb-44 pt-20 md:pb-28 md:pt-28">
-        <div
-          className={cn(
-            "group relative w-fit max-w-2xl origin-top-left transition-transform duration-350 ease-out",
-            activeSlide === 1 && "is-topology scale-[0.55] md:scale-[0.62]"
-          )}
-        >
-          <div aria-hidden className="hero-copy-veil" style={veilStyle} />
-          <div className="pointer-events-auto relative">{children}</div>
-        </div>
-      </div>
-
-      {topologyEnabled && !scrollMode ? (
-        <>
-      <button
-        type="button"
-        onClick={() => commit(0)}
-        disabled={slide === 0}
-        aria-label={t("landing.classic")}
-        className="absolute left-3 top-1/2 z-30 inline-flex -translate-y-1/2 rounded-full bg-background/70 p-2 shadow-sm ring-1 ring-foreground/10 backdrop-blur-md transition hover:bg-background disabled:pointer-events-none disabled:opacity-30"
-      >
-        <ChevronLeft className="size-5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => commit(1)}
-        disabled={slide === 1}
-        aria-label={t("landing.topology")}
-        className={cn(
-          "absolute right-5 top-1/2 z-30 inline-flex -translate-y-1/2 rounded-full bg-background/80 p-2.5 shadow-sm backdrop-blur-md transition-colors hover:bg-background disabled:pointer-events-none disabled:opacity-30",
-          slide === 0 ? "hero-topology-cue" : "ring-1 ring-foreground/10"
-        )}
-      >
-        <ChevronRight className="size-5" />
-      </button>
-      {/* 점은 화살표와 같은 동작이라 보조기기에는 한 번만 읽히게 숨긴다(마우스·터치용) */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center gap-2">
-        {([0, 1] as const).map((index) => (
-          <button
-            key={index}
-            type="button"
-            onClick={() => commit(index)}
-            tabIndex={-1}
-            aria-label={index === 0 ? t("landing.classic") : t("landing.topology")}
-            aria-current={slide === index}
-            className={cn(
-              "pointer-events-auto h-2 rounded-full transition-all",
-              slide === index ? "w-5 bg-foreground" : "w-2 bg-foreground/25 hover:bg-foreground/40"
-            )}
-          />
-        ))}
-      </div>
-        </>
-      ) : null}
-    </div>
+  const navigateTo = useCallback(
+    (href: string) => {
+      if (navigated.current) return
+      navigated.current = true
+      if (isExternalHref(href)) window.location.assign(href)
+      else router.push(href)
+    },
+    [router]
   )
 
-  if (!scrollMode) return hero
-  // 바깥 박스가 스크롤 거리를 만들고, 안쪽 히어로는 그 동안 헤더 아래에 고정된다.
+  // 로봇이 문 밖으로 사라진 뒤: 베일을 올리고 다 덮이면 이동한다
+  const finishEscort = useCallback(() => {
+    if (!escort || leaving) return
+    setLeaving(true)
+    leaveTimer.current = window.setTimeout(() => navigateTo(escort.href), LEAVE_VEIL_MS)
+  }, [escort, leaving, navigateTo])
+
+  useEffect(
+    () => () => {
+      if (leaveTimer.current != null) window.clearTimeout(leaveTimer.current)
+    },
+    []
+  )
+
+  // 상세 링크와 헤더·푸터 메뉴를 누르면 그 책상의 로봇이 문까지 안내한 뒤 이동한다. 3D가 아직
+  // 없으면(모바일 첫 화면) 등록하지 않아 공용 오버레이(escort-overlay.tsx)가 대신 맡는다.
+  useEffect(() => {
+    if (scene !== "ready") return
+    return registerEscortHandler((request) => {
+      if (escort) return true
+      const target = resolveEscortModule(desks, request)
+      if (!target) return false
+      warmRoute(router, request.href)
+      setActiveId(null)
+      setFocusedId(null)
+      setEscort({
+        moduleId: target.id,
+        href: request.href,
+        label: request.strict ? escortTargetLabel(target, request.href, request.label) : request.label,
+      })
+      stageRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      return true
+    })
+  }, [scene, escort, desks, router])
+
+  function deskButtonProps(module: TopologyModuleNode) {
+    return {
+      type: "button" as const,
+      "data-desk": module.id,
+      "aria-pressed": activeId === module.id,
+      onClick: (event: ReactMouseEvent) => select(activeId === module.id ? null : module.id, event.detail === 0),
+      onFocus: () => setFocusedId(module.id),
+      onBlur: () => setFocusedId(null),
+      onPointerEnter: (event: { pointerType: string }) => {
+        if (event.pointerType === "mouse") setFocusedId(module.id)
+      },
+      onPointerLeave: () => setFocusedId(null),
+    }
+  }
+
+  const detail = active && !escort ? active : null
+
   return (
-    <div ref={runwayRef} className="relative h-[calc(560px+80vh)] md:h-[calc(640px+80vh)]">
-      <div className="sticky top-14">{hero}</div>
+    <div ref={rootRef} className="mx-auto max-w-[86rem] px-5 pb-10 pt-9 lg:px-12 lg:pb-9 lg:pt-12">
+      <div className="grid gap-x-8 gap-y-8 lg:grid-cols-[2fr_3fr] lg:items-center xl:grid-cols-[38fr_62fr]">
+        <div className="min-w-0">
+          <div className={cn(detail && !expanded && "lg:hidden")}>{children}</div>
+          {detail && !expanded ? <DeskDetail key={detail.id} module={detail} className="hidden lg:block" onClose={() => select(null)} /> : null}
+        </div>
+
+        <div
+          ref={stageRef}
+          onKeyDown={trapFocus}
+          onPointerDown={loadScene}
+          {...(expanded ? { role: "dialog", tabIndex: -1, "aria-modal": true, "aria-label": t("landing.officeTitle") } : {})}
+          className={cn("min-w-0", expanded ? "fixed inset-0 z-[70] flex flex-col bg-background outline-none" : "relative")}
+        >
+          {expanded ? (
+            <div className="relative z-10 flex items-center justify-between gap-3 px-5 py-3 lg:px-8">
+              <p className="text-lg font-bold">{t("landing.officeTitle")}</p>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" className="h-11 rounded-xl px-4" onClick={resetView}>
+                  <RotateCcw aria-hidden />
+                  {t("landing.officeReset")}
+                </Button>
+                <Button type="button" variant="outline" className="h-11 rounded-xl px-4" onClick={collapse}>
+                  <X aria-hidden />
+                  {t("common.close")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div ref={frameRef} className={cn("relative isolate", expanded ? "min-h-0 flex-1 overflow-hidden" : "-mx-5 aspect-[3/2] lg:mx-0")}>
+            {/* 돌릴 때 모서리가 잘리지 않게 캔버스를 프레임 위아래로 조금 더 넓힌다 */}
+            <div
+              className="absolute inset-x-0"
+              style={expanded ? { top: 0, bottom: 0 } : { top: `${OVERSCAN * -50}%`, bottom: `${OVERSCAN * -50}%` }}
+            >
+              {scene === "ready" ? null : (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/hero/office-day.webp" alt={t("landing.officeAlt")} width={1548} height={1197} loading="lazy" decoding="async" className="size-full object-contain dark:hidden" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/hero/office-night.webp" alt={t("landing.officeAlt")} width={1548} height={1197} loading="lazy" decoding="async" className="hidden size-full object-contain dark:block" />
+                </>
+              )}
+              {live ? (
+                <div className={cn("absolute inset-0 transition-opacity duration-300", scene === "ready" ? "opacity-100" : "opacity-0")}>
+                  <SceneBoundary onError={() => setScene("failed")}>
+                    <TopologyScene
+                      data={topology}
+                      activeModuleId={activeId}
+                      onSelectModule={select}
+                      focusedModuleId={focusedId}
+                      onFocusModule={setFocusedId}
+                      active={onScreen || expanded}
+                      free={expanded}
+                      resetKey={resetKey}
+                      zoomRef={zoomRef}
+                      greeting={active ? { title: t("landing.robotHello", { label: active.label }), detail: t("landing.robotHelloDetail") } : undefined}
+                      labels={labels}
+                      onReady={() => setScene("ready")}
+                      escortModuleId={escort?.moduleId ?? null}
+                      escortSpeech={
+                        escort
+                          ? { title: t("landing.robotFollowMe"), detail: t("landing.robotFollowMeDetail", { label: escort.label }) }
+                          : undefined
+                      }
+                      onEscortExit={finishEscort}
+                    />
+                  </SceneBoundary>
+                </div>
+              ) : null}
+
+              {/* 책상 라벨 — 넓은 화면에서만. 좁은 화면은 아래 버튼을 쓴다 */}
+              <div className={cn("pointer-events-none absolute inset-0 hidden", !escort && (!expanded || scene === "ready") && "xl:block")}>
+                {desks.map((module) => {
+                  const seat = layout.seats.get(module.id)
+                  if (!seat) return null
+                  const at = projectHome(layout, labelAnchor(seat))
+                  const [dx, dy] = LABEL_OFFSET[module.kind]
+                  const lit = activeId === module.id || focusedId === module.id
+                  return (
+                    <div
+                      key={module.id}
+                      ref={(element) => {
+                        if (element) labels.current.set(module.id, element)
+                        else labels.current.delete(module.id)
+                      }}
+                      // 고른 로봇은 같은 자리에 말풍선이 뜬다
+                      className={cn("absolute size-0", activeId === module.id && scene === "ready" && "invisible")}
+                      style={{ left: `${at.left}%`, top: `${at.top}%` }}
+                    >
+                      <svg aria-hidden className="absolute overflow-visible text-muted-foreground" width="1" height="1">
+                        <line x1={0} y1={0} x2={dx} y2={dy} stroke="currentColor" strokeWidth={1.25} strokeOpacity={0.7} />
+                      </svg>
+                      <span
+                        aria-hidden
+                        className="absolute -left-[5px] -top-[5px] size-2.5 rounded-full ring-[1.5px] ring-white"
+                        style={{ backgroundColor: DESK_COLOR[module.kind] }}
+                      />
+                      <button
+                        {...deskButtonProps(module)}
+                        className="group pointer-events-auto absolute inline-flex min-h-11 -translate-x-1/2 -translate-y-1/2 items-center rounded-full focus-visible:outline-none"
+                        style={{ left: dx, top: dy }}
+                      >
+                        <span
+                          className={cn(
+                            "inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full border bg-card px-4 text-sm font-semibold text-card-foreground shadow-[0_4px_14px_-6px_rgb(14_28_54/0.35)] transition-colors duration-150 group-focus-visible:ring-2 group-focus-visible:ring-ring",
+                            lit ? "border-primary" : "border-transparent dark:border-border"
+                          )}
+                        >
+                          <Dot kind={module.kind} className="size-2" />
+                          {module.label}
+                        </span>
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            {scene === "ready" && !escort ? (
+              <div
+                className={cn(
+                  "absolute bottom-2 right-5 z-50 flex overflow-hidden rounded-xl border bg-card text-card-foreground lg:bottom-auto",
+                  expanded ? "lg:right-8 lg:top-2" : "lg:right-0 lg:top-0"
+                )}
+              >
+                {[
+                  { label: t("landing.zoomOut"), icon: Minus, onClick: () => zoomRef.current?.(1 / 1.35) },
+                  { label: t("landing.zoomIn"), icon: Plus, onClick: () => zoomRef.current?.(1.35) },
+                  // 크게 보기에는 위쪽 막대에 이미 있다
+                  ...(expanded ? [] : [{ label: t("landing.officeReset"), icon: RotateCcw, onClick: resetView }]),
+                ].map(({ label, icon: Icon, onClick }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-label={label}
+                    title={label}
+                    onClick={onClick}
+                    className="inline-flex size-11 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2"
+                  >
+                    <Icon className="size-4" aria-hidden />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {/* 안내 연출을 기다리기 싫으면 바로 이동 */}
+            {escort && !leaving ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    // 기다리지 않고 바로 옮기되, 새 화면이 올 때까지 눌렸다는 표시로 베일을 함께 올린다
+                    setLeaving(true)
+                    navigateTo(escort.href)
+                  }}
+                  className="topology-escort-skip pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border bg-card px-4 text-sm font-semibold text-card-foreground"
+                >
+                  {t("landing.escortSkip")}
+                  <ArrowRight className="size-3.5" aria-hidden />
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          <div className={cn("relative z-10", expanded ? "mx-auto w-full max-w-5xl px-5 pb-5 lg:pb-8" : "mt-3 xl:mt-0")}>
+            {expanded ? null : (
+              <div className="flex min-h-11 items-center justify-between gap-4 xl:grid xl:grid-cols-[1fr_auto_1fr]">
+                <p className="font-semibold xl:col-start-2 xl:text-sm xl:font-normal xl:text-muted-foreground">
+                  <span className="xl:hidden">{t("landing.deskPick")}</span>
+                  <span className="hidden xl:inline">{t("landing.deskHint")}</span>
+                </p>
+                <button
+                  ref={expandButton}
+                  type="button"
+                  onClick={() => {
+                    loadScene()
+                    setExpanded(true)
+                  }}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground xl:justify-self-end xl:px-3 xl:text-foreground"
+                >
+                  {t("landing.officeExpand")}
+                  <ArrowUpRight className="size-4" aria-hidden />
+                </button>
+              </div>
+            )}
+            <div className={cn("grid grid-cols-2 gap-2.5 sm:gap-3", expanded ? "sm:grid-cols-4 xl:hidden" : "sm:grid-cols-4 lg:grid-cols-2 xl:hidden")}>
+              {desks.map((module) => {
+                const selected = activeId === module.id
+                return (
+                  <button
+                    key={module.id}
+                    {...deskButtonProps(module)}
+                    className={cn(
+                      "flex min-h-12 min-w-0 items-center gap-2 rounded-xl border bg-card px-3 min-[375px]:gap-2.5 min-[375px]:px-4 text-left text-[0.9375rem] font-semibold text-card-foreground transition-colors duration-150",
+                      selected && "border-current"
+                    )}
+                    style={
+                      selected
+                        ? {
+                            borderColor: DESK_COLOR[module.kind],
+                            backgroundColor: `color-mix(in srgb, ${DESK_COLOR[module.kind]} 16%, hsl(var(--card)))`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <Dot kind={module.kind} />
+                    <span className="min-w-0 flex-1 break-words leading-tight">{module.label}</span>
+                    {selected ? <Check className="size-4 shrink-0" aria-hidden /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+                  </button>
+                )
+              })}
+            </div>
+            {detail ? <DeskDetail key={detail.id} module={detail} className={cn("mt-4", !expanded && "lg:hidden")} onClose={() => select(null)} /> : null}
+          </div>
+        </div>
+      </div>
+
+      {/* 로봇이 나간 뒤 화면 전체를 덮고 실제 페이지 이동으로 이어지는 베일 */}
+      {escort && leaving
+        ? createPortal(
+            <div className="topology-leave-veil" role="status" aria-live="polite">
+              <p className="topology-leave-veil-text">{t("landing.escortLeaving", { label: escort.label })}</p>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   )
 }

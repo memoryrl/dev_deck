@@ -2,64 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Coolors 5-swatch → shadcn tokens
-   https://coolors.co/1a1614-6b4f3a-c4a574-e8dfd2-f6f1e9
-   Ink #1A1614 · Umber #6B4F3A · Gold #C4A574 · Stone #E8DFD2 · Parchment #F6F1E9 */
+/* 남색 글자 · 파랑 버튼 · 옅은 청회색 배경. 메뉴 네 가지 색은 작은 점에만 쓴다(lib/landing/topology-modules.ts).
+   --lux-* 는 이전 팔레트에서 쓰던 이름을 그대로 두고 값만 새 색으로 바꾼 강조색이다. */
 @layer base {
   :root {
-    --background: 37 42% 94%;
-    --foreground: 20 13% 9%;
-    --card: 40 50% 97%;
-    --card-foreground: 20 13% 9%;
-    --popover: 40 50% 97%;
-    --popover-foreground: 20 13% 9%;
-    --primary: 20 13% 9%;
-    --primary-foreground: 37 42% 94%;
-    --secondary: 35 32% 87%;
-    --secondary-foreground: 20 13% 9%;
-    --muted: 35 28% 90%;
-    --muted-foreground: 24 10% 36%;
-    --accent: 35 32% 87%;
-    --accent-foreground: 20 13% 9%;
-    --destructive: 8 54% 42%;
-    --destructive-foreground: 37 42% 94%;
-    --border: 36 20% 81%;
-    --input: 36 20% 81%;
-    /* 입력란·셀렉트·에디터 본문. 페이지 배경(Parchment)과 구분되는 흰색 */
+    --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic";
+    --font-public-sans: var(--font-sans);
+    --background: 210 38% 97%;
+    --foreground: 219 59% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 219 59% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 219 59% 13%;
+    --primary: 224 82% 47%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 45% 92%;
+    --secondary-foreground: 219 59% 13%;
+    --muted: 213 36% 93%;
+    --muted-foreground: 217 19% 39%;
+    --accent: 217 45% 92%;
+    --accent-foreground: 219 59% 13%;
+    --destructive: 8 62% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 213 31% 86%;
+    --input: 213 28% 80%;
+    /* 입력란·셀렉트·에디터 본문. 페이지 배경과 구분되는 흰색 */
     --field: 0 0% 100%;
-    --ring: 37 40% 61%;
+    --ring: 224 82% 47%;
     --radius: 0.5rem;
-    --lux-champagne: 37 40% 61%;
-    --lux-cognac: 26 30% 32%;
-    --lux-espresso: 20 13% 9%;
-    --lux-sand: 35 32% 87%;
+    --lux-champagne: 221 100% 79%;
+    --lux-cognac: 224 82% 47%;
+    --lux-espresso: 219 59% 13%;
+    --lux-sand: 223 100% 95%;
   }
 
   .dark {
-    --background: 24 14% 7%;
-    --foreground: 37 42% 94%;
-    --card: 24 10% 10%;
-    --card-foreground: 37 42% 94%;
-    --popover: 24 10% 10%;
-    --popover-foreground: 37 42% 94%;
-    --primary: 37 42% 94%;
-    --primary-foreground: 20 13% 9%;
-    --secondary: 27 14% 14%;
-    --secondary-foreground: 37 42% 94%;
-    --muted: 27 14% 14%;
-    --muted-foreground: 30 16% 66%;
-    --accent: 27 14% 16%;
-    --accent-foreground: 37 42% 94%;
-    --destructive: 8 48% 48%;
-    --destructive-foreground: 37 42% 94%;
-    --border: 28 14% 21%;
-    --input: 28 14% 21%;
-    --field: 24 10% 12%;
-    --ring: 37 40% 61%;
-    --lux-champagne: 37 36% 56%;
-    --lux-cognac: 26 28% 48%;
-    --lux-espresso: 37 42% 94%;
-    --lux-sand: 27 14% 16%;
+    --background: 218 49% 10%;
+    --foreground: 223 100% 97%;
+    --card: 218 45% 15%;
+    --card-foreground: 223 100% 97%;
+    --popover: 218 45% 15%;
+    --popover-foreground: 223 100% 97%;
+    --primary: 221 100% 79%;
+    --primary-foreground: 218 49% 10%;
+    --secondary: 218 38% 20%;
+    --secondary-foreground: 223 100% 97%;
+    --muted: 218 38% 19%;
+    --muted-foreground: 216 27% 74%;
+    --accent: 218 38% 22%;
+    --accent-foreground: 223 100% 97%;
+    --destructive: 8 58% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 33% 27%;
+    --input: 217 30% 33%;
+    --field: 218 45% 13%;
+    --ring: 221 100% 79%;
+    --lux-champagne: 221 90% 74%;
+    --lux-cognac: 221 90% 72%;
+    --lux-espresso: 223 100% 97%;
+    --lux-sand: 218 42% 20%;
   }
 
   * {
@@ -448,166 +449,6 @@
   background: hsl(var(--lux-champagne));
 }
 
-@keyframes hero-topology-cue-ring {
-  0% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(1.85);
-    opacity: 0;
-  }
-}
-
-@keyframes hero-topology-cue-glow {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 2px hsl(var(--lux-cognac) / 0.55),
-      0 0 0 5px hsl(var(--lux-champagne) / 0.35),
-      0 0 22px hsl(var(--lux-champagne) / 0.65);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px hsl(var(--lux-cognac) / 0.8),
-      0 0 0 7px hsl(var(--lux-champagne) / 0.28),
-      0 0 28px hsl(var(--lux-champagne) / 0.85);
-  }
-}
-
-@keyframes hero-topology-cue-nudge {
-  0%,
-  62%,
-  100% {
-    transform: translateY(-50%) translateX(0);
-  }
-  70% {
-    transform: translateY(-50%) translateX(5px);
-  }
-  78% {
-    transform: translateY(-50%) translateX(-2px);
-  }
-  86% {
-    transform: translateY(-50%) translateX(4px);
-  }
-}
-
-.hero-topology-cue {
-  color: hsl(var(--lux-cognac));
-  background-color: hsl(var(--background) / 0.94);
-  box-shadow:
-    0 0 0 2px hsl(var(--lux-cognac) / 0.55),
-    0 0 0 5px hsl(var(--lux-champagne) / 0.35),
-    0 0 22px hsl(var(--lux-champagne) / 0.65);
-  animation:
-    hero-topology-cue-glow 1.8s ease-in-out infinite,
-    hero-topology-cue-nudge 2.6s ease-in-out infinite;
-}
-
-.hero-topology-cue::before,
-.hero-topology-cue::after {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  border-radius: inherit;
-  border: 2px solid hsl(var(--lux-champagne));
-  pointer-events: none;
-  animation: hero-topology-cue-ring 2.2s cubic-bezier(0.22, 0.7, 0.36, 1) infinite;
-}
-
-.hero-topology-cue::after {
-  border-color: hsl(var(--lux-cognac) / 0.45);
-  animation-delay: 1.1s;
-}
-
-/* 토폴로지 위에서 좌측 카피가 책상·로봇과 겹쳐도 읽히도록, 클래식 히어로와 같은
-   파치먼트 톤을 글자 뒤에만 부드럽게 깔아 둔다. 카피가 scale 되어도 가장자리가
-   상자처럼 보이지 않게 넓게 퍼지고 살짝 흐린다. */
-.hero-copy-veil {
-  pointer-events: none;
-  position: absolute;
-  top: -6rem;
-  right: -9rem;
-  bottom: -7rem;
-  left: -6rem;
-  background: radial-gradient(
-    ellipse 72% 68% at 30% 42%,
-    hsl(var(--background) / 0.84) 0%,
-    hsl(var(--background) / 0.4) 52%,
-    hsl(var(--background) / 0) 76%
-  );
-  filter: blur(20px);
-}
-
-@keyframes topology-dock-rise {
-  0% {
-    opacity: 0;
-    transform: translateY(78%) scale(0.96);
-    filter: blur(8px);
-  }
-  58% {
-    opacity: 1;
-    transform: translateY(-14px) scale(1.02);
-    filter: blur(0);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes topology-dock-bob {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-7px);
-  }
-}
-
-@keyframes topology-dock-sheen {
-  0% {
-    transform: translateX(-120%) skewX(-18deg);
-  }
-  100% {
-    transform: translateX(220%) skewX(-18deg);
-  }
-}
-
-.topology-dock {
-  opacity: 0;
-  transform: translateY(72%);
-  filter: blur(6px);
-  transition:
-    transform 0.48s cubic-bezier(0.4, 0, 0.7, 1),
-    opacity 0.36s ease,
-    filter 0.36s ease;
-}
-
-.topology-dock.is-open {
-  animation:
-    topology-dock-rise 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards,
-    topology-dock-bob 3.8s ease-in-out 0.82s infinite;
-}
-
-.topology-dock-sheen {
-  pointer-events: none;
-  position: absolute;
-  inset: 0 auto 0 -20%;
-  width: 45%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    hsl(40 55% 96% / 0.18),
-    hsl(var(--lux-champagne) / 0.22),
-    hsl(40 55% 96% / 0.12),
-    transparent
-  );
-  animation: topology-dock-sheen 5.5s ease-in-out infinite;
-}
-
 @keyframes topology-speech-pop {
   0% {
     opacity: 0;
@@ -645,12 +486,12 @@
   overflow-wrap: break-word;
   border: 3px solid hsl(var(--foreground));
   border-radius: 1.15rem 1.15rem 1.15rem 0.55rem;
-  background: #fffdf8;
+  background: #ffffff;
   padding: 0.55rem 0.9rem 0.6rem;
   font-size: 0.82rem;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: hsl(20 14% 12%);
+  color: #0e1c36;
   box-shadow: 4px 4px 0 hsl(var(--foreground));
 }
 
@@ -666,7 +507,7 @@
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: -0.01em;
-  color: hsl(20 10% 32%);
+  color: #516078;
 }
 
 .topology-speech-tail {
@@ -687,9 +528,40 @@
   top: -14px;
   width: 0;
   height: 0;
-  border-left: 7px solid #fffdf8;
+  border-left: 7px solid #ffffff;
   border-right: 6px solid transparent;
-  border-top: 10px solid #fffdf8;
+  border-top: 10px solid #ffffff;
+}
+
+/* 고른 로봇의 인사 — 머리 바로 위 가운데에 꼬리를 맞춘다 */
+.topology-speech-above {
+  transform: translateY(calc(-50% - 14px));
+}
+
+.topology-speech-above .topology-speech {
+  transform-origin: 50% 100%;
+}
+
+.topology-speech-above .topology-speech-tail {
+  left: calc(50% - 9px);
+}
+
+/* 홈에서 확대했을 때 방이 캔버스 사각형대로 뚝 잘려 보이거나 아래 안내 글자와 겹치지 않게 한다 */
+.topology-zoomed {
+  mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent),
+    linear-gradient(to bottom, transparent, #000 6%, #000 86%, transparent 93%);
+  mask-composite: intersect;
+}
+
+/* 홈에서 책상 상세가 열려 있을 때 챗봇 버튼이 그 위를 가리지 않게 접는다 */
+html[data-desk-open="full"] .portfolio-ask {
+  display: none;
+}
+
+@media (max-width: 1279px) {
+  html[data-office-on] .portfolio-ask:not(:has([aria-expanded="true"])) {
+    display: none;
+  }
 }
 
 /* 토폴로지 안내 로봇이 문 밖으로 나간 뒤 화면을 덮는 전환 베일 — 다 덮이면 실제 페이지 이동 */
@@ -855,40 +727,6 @@
     animation: none;
   }
 
-  .hero-copy-veil {
-    transition: none;
-  }
-
-  .hero-topology-cue,
-  .hero-topology-cue::before,
-  .hero-topology-cue::after {
-    animation: none;
-  }
-
-  .hero-topology-cue::before,
-  .hero-topology-cue::after {
-    content: none;
-  }
-
-  .hero-topology-cue {
-    box-shadow:
-      0 0 0 2px hsl(var(--lux-cognac) / 0.7),
-      0 0 0 5px hsl(var(--lux-champagne) / 0.35),
-      0 0 16px hsl(var(--lux-champagne) / 0.5);
-  }
-
-  .topology-dock,
-  .topology-dock-sheen {
-    animation: none;
-    filter: none;
-    transition: none;
-  }
-
-  .topology-dock.is-open {
-    opacity: 1;
-    transform: none;
-  }
-
   .topology-speech {
     animation: none;
   }
@@ -936,12 +774,12 @@
 .max-w-6xl {
   max-width: var(--container-max, 72rem);
 }
-/* 헤더·푸터는 따로 지정하지 않으면 콘텐츠 너비를 따른다 (.max-w-6xl 뒤에 두어 덮어쓴다). */
+/* 헤더 기본 폭은 홈 첫 화면과 같고, 콘텐츠 너비를 바꾸면 그 값을 따른다 (.max-w-6xl 뒤에 두어 덮어쓴다). */
 .theme-w-header {
-  max-width: var(--container-max-header, var(--container-max, 72rem));
+  max-width: var(--container-max-header, var(--container-max, 86rem));
 }
 .theme-w-footer {
-  max-width: var(--container-max-footer, var(--container-max, 72rem));
+  max-width: var(--container-max-footer, var(--container-max, 86rem));
 }
 
 /* 공용 스케줄러(components/schedule) — FullCalendar를 사이트 토큰에 맞춘다. 일 빨강·토 파랑은 kware_aew 위젯 기본 스타일과 같다. */

@@ -2,7 +2,7 @@
 // 서버(저장·검증)와 클라이언트(미리보기)가 같이 쓰므로 server-only 의존성을 두지 않는다.
 
 export const THEME_FONTS = {
-  default: { label: "기본 (Inter)", stack: null },
+  default: { label: "기본 (Pretendard)", stack: null },
   system: {
     label: "시스템 고딕",
     stack: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',
@@ -12,18 +12,12 @@ export const THEME_FONTS = {
 export type ThemeFont = keyof typeof THEME_FONTS
 
 export const THEME_DISPLAY_FONTS = {
-  default: { label: "기본 (Public Sans)", stack: null },
+  default: { label: "기본 (Pretendard)", stack: null },
   body: { label: "본문과 동일", stack: "inherit" },
   serif: { label: "명조·세리프", stack: 'Georgia, "Noto Serif KR", "Nanum Myeongjo", serif' },
   system: { label: "시스템 고딕", stack: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif' },
 } as const
 export type ThemeDisplayFont = keyof typeof THEME_DISPLAY_FONTS
-
-export const THEME_HERO_TRANSITIONS = {
-  slide: "좌우 전환 (기본) · 좌우 버튼·드래그",
-  scroll: "세로 스크롤 전환 · 내리면 사무실로 바뀜",
-} as const
-export type ThemeHeroTransition = keyof typeof THEME_HERO_TRANSITIONS
 
 export const THEME_COLOR_MODES = { light: "라이트", dark: "다크", system: "시스템 설정 따라가기" } as const
 export type ThemeColorMode = keyof typeof THEME_COLOR_MODES
@@ -55,7 +49,7 @@ export type ThemeButtonShape = keyof typeof THEME_BUTTON_SHAPES
 // 배경·카드 프리셋 — [light, dark] 토큰 묶음. parchment(기본)는 globals.css 값을 그대로 쓴다.
 type SurfaceTokens = Record<"background" | "card" | "muted" | "secondary" | "border", string>
 export const THEME_SURFACES: Record<string, { label: string; swatch: string; tokens: [SurfaceTokens, SurfaceTokens] | null }> = {
-  parchment: { label: "파치먼트 (기본)", swatch: "#f6f1e9", tokens: null },
+  parchment: { label: "블루 미스트 (기본)", swatch: "#f4f7fa", tokens: null },
   mist: {
     label: "미스트 그레이",
     swatch: "#f2f4f7",
@@ -119,13 +113,12 @@ export type ThemeConfig = {
   aosOnMobile: boolean
   marqueeSeconds: number
   heroTopology: boolean
-  heroTransition: ThemeHeroTransition
   dashboard3d: boolean
 }
 
 export const DEFAULT_THEME: ThemeConfig = {
-  accentColor: "#c4a574",
-  deepColor: "#6b4f3a",
+  accentColor: "#93b5ff",
+  deepColor: "#1649d8",
   font: "default",
   radius: 0.5,
   containerWidth: 1152,
@@ -147,7 +140,6 @@ export const DEFAULT_THEME: ThemeConfig = {
   aosOnMobile: false,
   marqueeSeconds: 36,
   heroTopology: true,
-  heroTransition: "slide",
   dashboard3d: true,
 }
 
@@ -173,13 +165,20 @@ const pick = <K extends string>(value: unknown, allowed: Record<K, unknown>, fal
   typeof value === "string" && Object.prototype.hasOwnProperty.call(allowed, value) ? (value as K) : fallback
 const optionalWidth = (value: unknown) => (Number(value) > 0 ? clamp(value, THEME_LIMITS.containerWidth, 0) : 0)
 
+// 예전 기본색을 그대로 저장해 둔 설정은 "안 바꾼 것"이므로 새 기본색으로 읽는다.
+const LEGACY_DEFAULTS: Record<string, string> = { "#c4a574": DEFAULT_THEME.accentColor, "#6b4f3a": DEFAULT_THEME.deepColor }
+const color = (value: unknown, fallback: string) => {
+  const hex = typeof value === "string" && HEX.test(value) ? value.toLowerCase() : fallback
+  return LEGACY_DEFAULTS[hex] ?? hex
+}
+
 // DB·클라이언트에서 온 값은 신뢰하지 않는다 — 여기서 걸러진 값만 <style>로 나간다(CSS 주입 방지).
 export function sanitizeTheme(raw: unknown): ThemeConfig {
   const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
   const d = DEFAULT_THEME
   return {
-    accentColor: typeof src.accentColor === "string" && HEX.test(src.accentColor) ? src.accentColor.toLowerCase() : d.accentColor,
-    deepColor: typeof src.deepColor === "string" && HEX.test(src.deepColor) ? src.deepColor.toLowerCase() : d.deepColor,
+    accentColor: color(src.accentColor, d.accentColor),
+    deepColor: color(src.deepColor, d.deepColor),
     font: pick(src.font, THEME_FONTS, d.font),
     radius: clamp(src.radius, THEME_LIMITS.radius, d.radius),
     containerWidth: clamp(src.containerWidth, THEME_LIMITS.containerWidth, d.containerWidth),
@@ -201,7 +200,6 @@ export function sanitizeTheme(raw: unknown): ThemeConfig {
     aosOnMobile: bool(src.aosOnMobile, d.aosOnMobile),
     marqueeSeconds: clamp(src.marqueeSeconds, THEME_LIMITS.marqueeSeconds, d.marqueeSeconds),
     heroTopology: bool(src.heroTopology, d.heroTopology),
-    heroTransition: pick(src.heroTransition, THEME_HERO_TRANSITIONS, d.heroTransition),
     dashboard3d: bool(src.dashboard3d, d.dashboard3d),
   }
 }

@@ -1,53 +1,41 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
-import { createPortal } from "react-dom"
-import { usePathname, useRouter } from "next/navigation"
-import { RichContent } from "@/components/editor/rich-content"
-import { NoticePopupChrome } from "@/components/layout/notice-popup-window-actions"
-import { lockDocumentScroll } from "@/lib/dom/lock-scroll"
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { ArrowRight, X } from "lucide-react"
 import {
+  NOTICE_DISMISSED_COOKIE,
   NOTICE_POPUP_PATH,
   NOTICE_POPUP_WINDOW_NAME,
   markNoticePopupOpened,
   noticePopupClosedThisVisit,
   noticePopupFeatures,
+  persistNoticePopupDismissed,
   readNoticePopupDismissedId,
   type NoticePopupMode,
-  type NoticePopupView,
 } from "@/lib/boards/notice-popup-window"
 import { useI18n } from "@/components/i18n/i18n-provider"
 
-export function NoticePopupLauncher({
-  post,
-  mode,
-  label,
-}: {
-  post: NoticePopupView
-  mode: NoticePopupMode
-  label: string
-}) {
+/** 공지 — 기본은 헤더 아래 한 줄 링크. 관리자가 "새 창"을 고른 경우에만 별도 창으로 띄운다 */
+export function NoticeBar({ id, title, href, mode }: { id: string; title: string; href: string; mode: NoticePopupMode }) {
   const pathname = usePathname()
-  const [layerOpen, setLayerOpen] = useState(false)
+  const { t } = useI18n()
+  const [hidden, setHidden] = useState(false)
+  const away = pathname.startsWith("/login") || pathname.startsWith("/auth") || pathname.startsWith(NOTICE_POPUP_PATH)
 
   useEffect(() => {
-    if (pathname.startsWith("/login") || pathname.startsWith("/auth") || pathname.startsWith(NOTICE_POPUP_PATH)) {
-      setLayerOpen(false)
-      return
-    }
-    if (window.name === NOTICE_POPUP_WINDOW_NAME) return
-    if (readNoticePopupDismissedId() === post.id || noticePopupClosedThisVisit(post.id)) return
+    if (readNoticePopupDismissedId() === id) setHidden(true)
+  }, [id])
 
-    if (mode === "layer") {
-      markNoticePopupOpened(post.id)
-      setLayerOpen(true)
-      return
-    }
+  useEffect(() => {
+    if (mode !== "window" || away || window.name === NOTICE_POPUP_WINDOW_NAME) return
+    if (readNoticePopupDismissedId() === id || noticePopupClosedThisVisit(id)) return
 
     function openNotice() {
       const popup = window.open(NOTICE_POPUP_PATH, NOTICE_POPUP_WINDOW_NAME, noticePopupFeatures())
       if (!popup) return false
-      markNoticePopupOpened(post.id)
+      markNoticePopupOpened(id)
       popup.focus()
       return true
     }
@@ -59,136 +47,29 @@ export function NoticePopupLauncher({
     }
     window.addEventListener("pointerdown", onGesture)
     return () => window.removeEventListener("pointerdown", onGesture)
-  }, [pathname, post.id, mode])
+  }, [away, id, mode])
 
-  if (mode !== "layer" || !layerOpen) return null
+  if (mode !== "layer" || hidden || away) return null
 
-  return <NoticePopupLayer post={post} label={label} onClose={() => setLayerOpen(false)} />
-}
-
-function NoticePopupLayer({
-  post,
-  label,
-  onClose,
-}: {
-  post: NoticePopupView
-  label: string
-  onClose: () => void
-}) {
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
-  if (!mounted) return null
-
-  return createPortal(
-    <NoticePopupLayerDialog post={post} label={label} onClose={onClose} />,
-    document.body
-  )
-}
-
-function NoticePopupLayerDialog({
-  post,
-  label,
-  onClose,
-}: {
-  post: NoticePopupView
-  label: string
-  onClose: () => void
-}) {
-  const { t } = useI18n()
-  const router = useRouter()
-  const titleId = useId()
-  const panelRef = useRef<HTMLDivElement>(null)
-  const closed = useRef(false)
-
-  function close() {
-    if (closed.current) return
-    closed.current = true
-    onClose()
+  function dismiss() {
+    persistNoticePopupDismissed(id)
+    // 서버가 다음 방문부터 아예 그리지 않게 쿠키로도 남긴다
+    document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax`
+    setHidden(true)
   }
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const unlock = lockDocumentScroll()
-    const panel = panelRef.current
-    const buttons = panel ? Array.from(panel.querySelectorAll<HTMLElement>("button")) : []
-    const first = buttons[0]
-    const last = buttons[buttons.length - 1]
-    first?.focus()
-
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        event.stopPropagation()
-        close()
-        return
-      }
-      if (event.key !== "Tab" || !first || !last) return
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener("keydown", onKey, true)
-    return () => {
-      unlock()
-      document.removeEventListener("keydown", onKey, true)
-      previous?.focus?.()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={t("noticePopup.close")}
-        className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]"
-        onClick={close}
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="relative flex max-h-[min(35rem,calc(100dvh-2rem))] w-full max-w-[26rem] flex-col overflow-hidden rounded-2xl border border-foreground/10 bg-background shadow-[0_24px_48px_-20px_hsl(var(--foreground)/0.55)]"
-      >
-        <NoticePopupChrome
-          postId={post.id}
-          label={label}
-          onClose={close}
-          onReadMore={() => {
-            close()
-            router.push(post.href)
-          }}
-        >
-          {/* 페이지 본문이 이미 h1을 가지므로 팝업 제목은 h2 — 문서에 h1이 두 개가 되지 않게 한다 */}
-          <h2 id={titleId} className="mt-1.5 font-display text-lg font-bold leading-snug">
-            {post.title}
-          </h2>
-          {/* 긴 공지는 이 영역만 스크롤된다 — 키보드로도 스크롤할 수 있도록 포커스를 받게 한다 */}
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby={titleId}
-            className="mt-4 min-h-0 flex-1 overflow-y-auto text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {post.content ? (
-              <RichContent content={post.content} />
-            ) : post.excerpt ? (
-              <p className="leading-relaxed text-muted-foreground">{post.excerpt}</p>
-            ) : null}
-          </div>
-        </NoticePopupChrome>
+    <aside aria-label={t("mega.community.notice")} className="border-b bg-[hsl(var(--lux-sand))]">
+      <div className="theme-w-header mx-auto flex max-w-6xl items-center gap-2 px-5 lg:px-12">
+        <Link href={href} className="group flex min-h-11 min-w-0 flex-1 items-center gap-3 text-sm">
+          <span className="shrink-0 font-semibold text-primary">{t("mega.community.notice")}</span>
+          <span className="truncate group-hover:underline">{title}</span>
+          <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+        <button type="button" onClick={dismiss} aria-label={t("noticePopup.dontShow")} className="-mr-3 inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground">
+          <X className="size-4" aria-hidden />
+        </button>
       </div>
-    </div>
+    </aside>
   )
 }

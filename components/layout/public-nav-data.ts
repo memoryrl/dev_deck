@@ -17,13 +17,6 @@ export const MENU_ICON = {
   community: Users,
 } as const
 
-export const SCENE_LINE: Record<MegaId, string> = {
-  prompt: "h-0.5 bg-gradient-to-r from-transparent via-[hsl(var(--lux-champagne))] to-transparent",
-  career: "h-0.5 bg-gradient-to-r from-transparent via-[hsl(var(--lux-cognac))] to-transparent",
-  games: "h-0.5 bg-gradient-to-r from-transparent via-[hsl(var(--lux-espresso))] to-transparent",
-  community: "h-0.5 bg-gradient-to-r from-transparent via-[hsl(214_30%_36%)] to-transparent",
-}
-
 export const publicMenus: {
   id: MegaId
   labelKey: string

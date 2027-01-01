@@ -10,7 +10,6 @@ import { LogoutButton } from "@/components/layout/logout-button"
 import { AdminMenuGroups } from "@/components/layout/admin-menu-groups"
 import { UserAvatar } from "@/components/layout/account-menu"
 import { MENU_ICON, megaIdFromLabelKey, type MegaId } from "@/components/layout/public-nav-data"
-import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { useI18n } from "@/components/i18n/i18n-provider"
 import { lockDocumentScroll } from "@/lib/dom/lock-scroll"
 import { escortLinkClick } from "@/lib/landing/escort-bus"
@@ -75,7 +74,7 @@ export function PublicMobileNav({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          "absolute inset-y-0 right-0 flex w-[min(22rem,88vw)] flex-col border-l bg-background shadow-2xl transition-transform duration-300 ease-out",
+          "absolute inset-y-0 right-0 flex w-[min(22rem,88vw)] flex-col border-l bg-card shadow-2xl transition-transform duration-300 ease-out",
           open ? "pointer-events-auto translate-x-0" : "translate-x-full"
         )}
       >
@@ -106,7 +105,7 @@ export function PublicMobileNav({
                   key={menu.id}
                   href={rootHref}
                   className={cn(
-                    "flex items-center rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-foreground/[0.05]",
+                    "flex items-center rounded-xl px-3 py-3 text-base font-semibold hover:bg-foreground/[0.05]",
                     current && "bg-foreground/[0.06] font-extrabold"
                   )}
                   aria-current={current ? "page" : undefined}
@@ -124,7 +123,7 @@ export function PublicMobileNav({
                 <button
                   type="button"
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition-colors hover:bg-foreground/[0.05]",
+                    "flex w-full items-center gap-2 rounded-xl px-3 py-3 text-left text-base font-semibold transition-colors hover:bg-foreground/[0.05]",
                     expanded && "bg-foreground/[0.06]",
                     current && "font-extrabold"
                   )}
@@ -143,14 +142,14 @@ export function PublicMobileNav({
                       <Link
                         key={link.id}
                         href={link.href}
-                        className="block rounded-xl px-3 py-2 hover:bg-foreground/[0.05]"
+                        className="block rounded-xl px-3 py-2.5 hover:bg-foreground/[0.05]"
                         aria-current={linkCurrent ? "page" : undefined}
                         onClick={(event) => {
                           onClose()
                           escortLinkClick(event, { href: link.href, label: link.label, menuId: menu.id })
                         }}
                       >
-                        <span className={cn("text-sm font-medium", linkCurrent && "font-extrabold")}>{link.label}</span>
+                        <span className={cn("text-[0.9375rem] font-medium", linkCurrent && "font-extrabold")}>{link.label}</span>
                         {link.note ? (
                           <span className="mt-0.5 block text-xs text-muted-foreground">{link.note}</span>
                         ) : null}
@@ -173,7 +172,7 @@ export function PublicMobileNav({
           {account ? (
             <Link
               href="/account"
-              className="mt-2 flex items-center rounded-xl px-3 py-2.5 text-sm font-semibold hover:bg-foreground/[0.05]"
+              className="mt-2 flex items-center rounded-xl px-3 py-3 text-base font-semibold hover:bg-foreground/[0.05]"
               onClick={onClose}
             >
               {t("common.mypage")}
@@ -190,7 +189,6 @@ export function PublicMobileNav({
           ) : (
             <AuthSegment size="block" className="flex-1" onNavigate={onClose} />
           )}
-          <ThemeToggle className="rounded-full" />
         </div>
       </aside>
     </div>

@@ -63,6 +63,7 @@ export function CommentForm({
         key={editorKey}
         name="body"
         compact
+        imageUpload={signedIn}
         placeholder={parentId ? t("comments.replyPlaceholder") : t("comments.placeholder")}
       />
       {error ? <p className="text-sm text-destructive">{error}</p> : null}

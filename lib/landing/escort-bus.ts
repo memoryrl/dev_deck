@@ -1,12 +1,14 @@
 "use client"
 
 import type { MouseEvent as ReactMouseEvent } from "react"
+import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types"
+import type { useRouter } from "next/navigation"
 import type { TopologyModuleNode } from "@/lib/landing/topology-modules"
 
 // 헤더·푸터 내비게이션과 랜딩 토폴로지 패널을 잇는 아주 작은 버스.
 // 토폴로지 패널이 화면에 보이는 동안 핸들러를 등록해 두면, 사이트 어디의 메뉴 링크든
-// 클릭 시 "로봇이 문으로 안내하고 나가는" 연출을 거쳐 이동한다. 패널이 없거나(다른 페이지,
-// 클래식 슬라이드) 연출을 맡을 로봇이 없으면 false를 돌려 링크 기본 동작으로 이동한다.
+// 클릭 시 "로봇이 문으로 안내하고 나가는" 연출을 거쳐 이동한다. 패널이 없거나(다른 페이지)
+// 연출을 맡을 로봇이 없으면 false를 돌려 링크 기본 동작으로 이동한다.
 
 export type EscortRequest = {
   href: string
@@ -41,6 +43,23 @@ export function registerEscortHandler(next: EscortHandler, options?: { fallback?
   return () => {
     if (primary === next) primary = null
   }
+}
+
+const warmed = new Set<string>()
+
+/**
+ * 로봇이 안내하는 몇 초 동안 목적지를 내용까지 받아 둔다. 기본 prefetch는 뼈대(loading)만 받아서,
+ * 안내가 끝난 뒤에야 데이터를 기다리게 된다.
+ */
+export function warmRoute(router: ReturnType<typeof useRouter>, href: string) {
+  if (isExternalHref(href)) return
+  if (process.env.NODE_ENV === "development") {
+    // 개발 서버에서는 Next가 prefetch를 무시한다 — 처음 여는 화면의 컴파일이라도 한 번 미리 시작시킨다
+    const path = href.split(/[?#]/)[0]
+    if (warmed.has(path)) return
+    warmed.add(path)
+    void fetch(href).catch(() => {})
+  } else router.prefetch(href, { kind: "full" as PrefetchKind })
 }
 
 export function requestEscort(request: EscortRequest): boolean {

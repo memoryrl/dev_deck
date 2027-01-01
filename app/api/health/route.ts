@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { MEMORY_TTL, memoryKey, withMemoryCache } from "@/lib/cache/memory"
 import {
   CRON_SCHEDULE,
   getLatestHealthLog,
@@ -15,7 +16,7 @@ type SupabaseStatus = "healthy" | "unhealthy" | "unknown" | "stale"
  * 외부 모니터링용 공개 헬스체크 API (인증 불필요).
  *
  * GET /api/health          — 최근 Cron 로그 기반 상태
- * GET /api/health?live=1   — Supabase 실시간 ping (로그 저장 없음)
+ * GET /api/health?live=1   — Supabase 실시간 ping (로그 저장 없음, 결과는 30초 재사용)
  */
 export async function GET(request: NextRequest) {
   const live = ["1", "true", "yes"].includes(
@@ -38,7 +39,8 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const liveResult = await runSupabaseHealthCheck()
+    // 인증 없는 경로라 연달아 불러도 Supabase에는 30초에 한 번만 묻는다
+    const liveResult = await withMemoryCache(memoryKey.healthLive, MEMORY_TTL.healthLive, runSupabaseHealthCheck)
     const supabaseStatus: SupabaseStatus = liveResult.ok ? "healthy" : "unhealthy"
 
     return NextResponse.json(

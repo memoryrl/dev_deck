@@ -6,23 +6,23 @@ import { listAllMenus } from "@/lib/menus/public"
 import type { MenuItem } from "@/types/menu"
 import {
   MAX_ITEMS_PER_MODULE,
-  TOPOLOGY_TINTS,
   buildAdminModule,
+  resolveDeskKind,
   resolveModuleGuideDescription,
+  sortBySeat,
   type TopologyData,
   type TopologyItemNode,
   type TopologyModuleNode,
 } from "@/lib/landing/topology-modules"
 
-export type { TopologyData, TopologyItemNode, TopologyModuleNode, TopologyTint } from "@/lib/landing/topology-modules"
+export type { TopologyData, TopologyItemNode, TopologyModuleNode } from "@/lib/landing/topology-modules"
 
 // "결국 루트 메뉴에 따라 로봇이 배정된다"는
 // 방향에 맞춰, 하드코딩된 PromptKit/CareerLog/Steam 3개 대신 실제 헤더 루트 메뉴
 // (devdeck.menus, location='header', parent_id=null)를 그대로 팀원 책상으로 그린다.
-// 메뉴가 늘거나 줄면 책상 수도 그만큼 늘고 준다(topology-scene.tsx에서 한 행 4석,
-// 마주보는 페어 2개). 하위 메뉴는 그 책상의 목록 자리에 그대로 나온다. 팀장 자리는
-// "관리자 대시보드" 좌석이다. 관리자 로그인 시 로봇이 앉아 있고, 그 외에는 책상·모니터만
-// 남기고 외근 팻말을 올린다.
+// 메뉴가 늘거나 줄면 책상 수도 그만큼 늘고 준다(office-layout.ts에서 한 줄 4석).
+// 하위 메뉴는 그 책상의 상세 패널에 그대로 나온다. 뒤쪽 책상은 "관리자 대시보드" 좌석이라
+// 관리자 로그인 시에만 로봇이 앉고, 그 외에는 배경 가구로만 남는다.
 //
 // 타입과 순수 빌더(클라이언트에서도 쓰는 것)는 topology-modules.ts에 있고, 이 파일은
 // Supabase·뷰어 조회가 필요한 서버 전용 조립만 맡는다.
@@ -71,7 +71,7 @@ export async function listLandingModules(): Promise<TopologyModuleNode[]> {
       id: root.id,
       label: menuLabel(t, { label: root.label, labelKey: root.label_key, labels: root.labels }, locale),
       href: resolveHref(root, items[0]?.href ?? "/"),
-      tint: TOPOLOGY_TINTS[index % TOPOLOGY_TINTS.length],
+      kind: resolveDeskKind(root, index),
       isLead: false,
       restricted: false,
       vacant: false,
@@ -86,7 +86,7 @@ export async function buildLandingTopology(): Promise<TopologyData> {
   const { t } = await getT()
 
   const isOwner = roleAtLeast(viewer.role, "owner")
-  const modules = [buildAdminModule(t, !isOwner), ...memberModules]
+  const modules = [buildAdminModule(t, !isOwner), ...sortBySeat(memberModules)]
 
   return { modules }
 }

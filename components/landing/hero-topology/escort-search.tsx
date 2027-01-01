@@ -5,34 +5,24 @@ import { useFrame } from "@react-three/fiber"
 import { Canvas } from "@/components/three/canvas"
 import { ContactShadows } from "@react-three/drei"
 import type { Group, Mesh } from "three"
-import { RobotModel, skinFor, WALK_CLIP } from "@/components/landing/hero-topology/topology-robot"
+import { seededRandom } from "@/components/landing/hero-topology/office-kit"
+import { OfficeRobot, type RobotPose } from "@/components/landing/hero-topology/office-robot"
+import type { DeskKind } from "@/lib/landing/topology-modules"
 
 // 안내 로봇이 문을 나간 뒤, 페이지가 열릴 때까지 보이는 전환 화면의 장면:
 // 양쪽에 산더미처럼 쌓인 서류 사이를 오가며 필요한 서류를 뒤지는 로봇.
 // (오른쪽 더미 → 왼쪽 더미를 반복. 뒤지는 동안은 고개를 가로젓고 서류가 튀어 오른다.)
-const NO_CLIP = "RobotArmature|Robot_No"
 const PILE_X = 2.6
 const STAND_X = 1.5
 const WALK_S = 1.7
 const SEARCH_S = 3
 const PAPER_COUNT = 12
 
-// 시드 고정 난수 — 서류 더미 모양이 렌더마다 흔들리지 않게 한다.
-function rng(seed: number) {
-  let a = seed
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
 const FOLDER_TABS = ["#d8b98a", "#9a7550", "#7d9a8c", "#b9805f"]
 
 function Pile({ x, seed }: { x: number; seed: number }) {
   const sheets = useMemo(() => {
-    const r = rng(seed)
+    const r = seededRandom(seed)
     return Array.from({ length: 26 }, (_, i) => ({
       y: 0.04 + i * 0.065,
       ox: (r() - 0.5) * 0.3,
@@ -95,12 +85,11 @@ function FlyingPapers({ shared }: { shared: React.MutableRefObject<Shared> }) {
   )
 }
 
-function SearchingRobot({ skinIndex, shared }: { skinIndex: number; shared: React.MutableRefObject<Shared> }) {
+function SearchingRobot({ kind, shared }: { kind: DeskKind; shared: React.MutableRefObject<Shared> }) {
   const group = useRef<Group>(null)
   const yaw = useRef<Group>(null)
-  const [clip, setClip] = useState(WALK_CLIP)
-  const clipRef = useRef(WALK_CLIP)
-  const skin = useMemo(() => skinFor(skinIndex), [skinIndex])
+  const [pose, setPose] = useState<RobotPose>("walk")
+  const poseRef = useRef<RobotPose>("walk")
   const period = 2 * (WALK_S + SEARCH_S)
 
   useFrame(({ clock }) => {
@@ -127,23 +116,23 @@ function SearchingRobot({ skinIndex, shared }: { skinIndex: number; shared: Reac
     if (group.current) group.current.position.x = x
     // 로봇의 정면은 로컬 -Z — 오른쪽(+X)을 보려면 yaw=-π/2, 왼쪽이면 +π/2
     if (yaw.current) yaw.current.rotation.y = facing === 1 ? -Math.PI / 2 : Math.PI / 2
-    const next = side === 0 ? WALK_CLIP : NO_CLIP
-    if (next !== clipRef.current) {
-      clipRef.current = next
-      setClip(next)
+    const next: RobotPose = side === 0 ? "walk" : "search"
+    if (next !== poseRef.current) {
+      poseRef.current = next
+      setPose(next)
     }
   })
 
   return (
     <group ref={group} position={[-STAND_X, 0, 0.2]}>
-      <group ref={yaw} scale={1.35}>
-        <RobotModel skin={skin} clip={clip} />
+      <group ref={yaw} scale={1.25}>
+        <OfficeRobot kind={kind} pose={pose} />
       </group>
     </group>
   )
 }
 
-function Stage({ skinIndex }: { skinIndex: number }) {
+function Stage({ kind }: { kind: DeskKind }) {
   const shared = useRef<Shared>({ side: 0 })
   return (
     <>
@@ -152,17 +141,17 @@ function Stage({ skinIndex }: { skinIndex: number }) {
       <Pile x={-PILE_X} seed={7} />
       <Pile x={PILE_X} seed={19} />
       <FlyingPapers shared={shared} />
-      <SearchingRobot skinIndex={skinIndex} shared={shared} />
+      <SearchingRobot kind={kind} shared={shared} />
       <ContactShadows position={[0, 0.002, 0]} opacity={0.35} scale={12} blur={2.6} far={2.6} resolution={256} color="#3a2a1a" />
     </>
   )
 }
 
-export default function EscortSearch({ skinIndex }: { skinIndex: number }) {
+export default function EscortSearch({ kind }: { kind: DeskKind }) {
   return (
     <Canvas dpr={[1, 1.5]} camera={{ position: [0, 2.7, 7.4], fov: 32 }} gl={{ alpha: true, antialias: true }} onCreated={({ camera }) => camera.lookAt(0, 1.2, 0)}>
       <Suspense fallback={null}>
-        <Stage skinIndex={skinIndex} />
+        <Stage kind={kind} />
       </Suspense>
     </Canvas>
   )

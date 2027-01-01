@@ -98,7 +98,7 @@ mt_dashboard·외부 모니터링용. 인증 없음. `Cache-Control: no-store`.
 | 쿼리 | 동작 |
 | --- | --- |
 | (없음) | 최근 Cron 로그 (`source: log`). 로그 없거나 26시간 초과면 `503` |
-| `live=1` | Auth `/auth/v1/health` + `devdeck.profiles` ping. 로그 저장 없음 |
+| `live=1` | Auth `/auth/v1/health` + `devdeck.profiles` ping. 로그 저장 없음, 결과 30초 재사용 |
 
 **응답 본문 (sales-book과 동일 형태, `service: "devdeck"`):**
 

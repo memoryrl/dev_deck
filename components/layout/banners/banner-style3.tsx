@@ -9,8 +9,12 @@ import type { BannerStyleProps } from "./types"
 // three.js·로봇 모델은 이 스타일을 고른 화면에서만, 클라이언트에서만 불러온다.
 const MeetingScene = dynamic(() => import("./meeting-scene"), {
   ssr: false,
-  loading: () => <div className="size-full animate-pulse rounded-2xl bg-white/10" />,
+  loading: () => <SceneLoading />,
 })
+
+function SceneLoading() {
+  return <div className="size-full animate-pulse rounded-2xl bg-white/10" />
+}
 
 const delay = (ms: number) => ({ animationDelay: `${ms}ms` })
 
@@ -21,6 +25,17 @@ const delay = (ms: number) => ({ animationDelay: `${ms}ms` })
 export function BannerStyle3({ title, lede, crumbs, actions, image, team, admin, className }: BannerStyleProps) {
   const sceneBox = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(true)
+  // 3D는 첫 렌더에서 셰이더를 만드느라 화면을 잠깐 멈춘다 — 본문이 먼저 뜨고 한가해진 뒤에 시작한다
+  const [settled, setSettled] = useState(false)
+
+  useEffect(() => {
+    if (!("requestIdleCallback" in window)) {
+      const timer = globalThis.setTimeout(() => setSettled(true), 300)
+      return () => globalThis.clearTimeout(timer)
+    }
+    const idle = window.requestIdleCallback(() => setSettled(true), { timeout: 1500 })
+    return () => window.cancelIdleCallback(idle)
+  }, [])
 
   useEffect(() => {
     const el = sceneBox.current
@@ -58,7 +73,7 @@ export function BannerStyle3({ title, lede, crumbs, actions, image, team, admin,
           aria-hidden
           className="banner-scene-mask absolute bottom-0 right-0 top-[4.5rem] w-[78%] cursor-grab touch-none select-none active:cursor-grabbing md:static md:inset-auto md:-mb-10 md:h-[14.5rem] md:w-full"
         >
-          <MeetingScene team={team} active={visible} />
+          {settled ? <MeetingScene team={team} active={visible} /> : <SceneLoading />}
         </div>
       </div>
     </div>

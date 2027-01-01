@@ -1,6 +1,7 @@
 export const NOTICE_POPUP_PATH = "/notice-popup"
 export const NOTICE_POPUP_WINDOW_NAME = "devdeck-notice"
 export const NOTICE_POPUP_DISMISSED_KEY = "devdeck:notice-popup-dismissed"
+export const NOTICE_DISMISSED_COOKIE = "devdeck-notice-dismissed"
 export const NOTICE_POPUP_SESSION_KEY = "devdeck:notice-popup-closed"
 export const NOTICE_POPUP_MODES = ["layer", "window"] as const
 export type NoticePopupMode = (typeof NOTICE_POPUP_MODES)[number]

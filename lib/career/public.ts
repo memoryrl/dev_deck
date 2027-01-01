@@ -128,6 +128,25 @@ export const getFeaturedPublicCareer = cache(async (): Promise<CareerPost | null
   })
 })
 
+/** 본문에 이 이름이 나오는 가장 최근 공개 글의 주소. 없으면 커리어 목록 */
+export async function findPublicCareerHref(name: string): Promise<string> {
+  if (!isSupabaseConfigured()) return "/work"
+  if (!(await canViewSystemBoard("career"))) return "/work"
+  const role = await currentAccessRole()
+  return withMemoryCache(`${memoryKey.career(role)}:mention:${name}`, MEMORY_TTL.publicList, async () => {
+    const supabase = await createClient()
+    const { data } = await supabase
+      .from("career_posts")
+      .select("id")
+      .eq("is_public", true)
+      .ilike("content", ilikeContains(name))
+      .order("period_start", { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle()
+    return data ? `/work/${data.id}` : "/work"
+  })
+}
+
 export async function getPublicCareerPostById(id: string): Promise<CareerPost | null> {
   if (!isSupabaseConfigured()) return null
   if (!(await canViewSystemBoard("career"))) return null

@@ -43,6 +43,8 @@ type RichEditorClientProps = {
   defaultValue?: string
   placeholder?: string
   compact?: boolean
+  /** 이미지 파일 업로드(로그인 필요). false면 이미지 주소로만 넣을 수 있다 */
+  imageUpload?: boolean
   /** 마운트된 뒤 CKEditor 인스턴스를 밖으로 내보낸다 — AI 템플릿 삽입처럼
    *  부모가 나중에 editor.setData()로 본문을 채워야 할 때 쓴다. */
   onEditorReady?: (editor: ClassicEditor) => void
@@ -53,6 +55,7 @@ export function RichEditorClient({
   defaultValue = "",
   placeholder = "본문을 입력하세요",
   compact = false,
+  imageUpload = true,
   onEditorReady,
 }: RichEditorClientProps) {
   const initialHtml = contentToEditorHtml(defaultValue)
@@ -86,7 +89,6 @@ export function RichEditorClient({
             Autoformat,
             PasteFromOffice,
             Undo,
-            FileRepository,
             Image,
             ImageBlock,
             ImageInline,
@@ -94,9 +96,8 @@ export function RichEditorClient({
             ImageStyle,
             ImageToolbar,
             ImageResize,
-            ImageUpload,
-            ImageInsert,
             ImageInsertViaUrl,
+            ...(imageUpload ? [FileRepository, ImageUpload, ImageInsert] : []),
           ],
           toolbar: {
             items: [
@@ -147,8 +148,10 @@ export function RichEditorClient({
         onReady={(editor) => {
           onEditorReady?.(editor)
 
-          editor.plugins.get("FileRepository").createUploadAdapter = (loader) =>
-            new EditorImageUploadAdapter(loader)
+          if (imageUpload) {
+            editor.plugins.get("FileRepository").createUploadAdapter = (loader) =>
+              new EditorImageUploadAdapter(loader)
+          }
 
           editor.editing.view.document.on(
             "clipboardInput",

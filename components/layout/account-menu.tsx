@@ -18,24 +18,9 @@ export type AccountMenuUser = {
   isOwner: boolean
 }
 
-export function AccountMenu({
-  user,
-  showAdminNav = false,
-  compact = false,
-  adminMenus = [],
-  onOpen,
-}: {
-  user: AccountMenuUser
-  showAdminNav?: boolean
-  compact?: boolean
-  adminMenus?: AdminSidebarGroup[]
-  onOpen?: () => void
-}) {
+function useMenu() {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
-  const menuId = useId()
-  const adminLinks = showAdminNav && user.isOwner
-  const { t } = useI18n()
 
   useEffect(() => {
     if (!open) return
@@ -52,6 +37,68 @@ export function AccountMenu({
       document.removeEventListener("keydown", onKey)
     }
   }, [open])
+
+  return { open, setOpen, rootRef }
+}
+
+/** 비회원용 "계정" 메뉴 — 로그인·회원가입을 한 버튼 안에 둔다 */
+export function GuestMenu({ className, onOpen }: { className?: string; onOpen?: () => void }) {
+  const { open, setOpen, rootRef } = useMenu()
+  const menuId = useId()
+  const { t } = useI18n()
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => {
+          setOpen(!open)
+          if (!open) onOpen?.()
+        }}
+        className={cn(className, "gap-2", open && "bg-foreground/[0.07]")}
+      >
+        {t("common.accountMenu")}
+        <ChevronDown className={cn("size-4 opacity-70 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open ? (
+        <div id={menuId} className="absolute right-0 z-50 mt-2 w-44 rounded-2xl border bg-popover p-1.5 shadow-[0_18px_40px_-24px_rgb(14_28_54/0.55)]">
+          {[
+            { href: "/login", label: t("common.login") },
+            { href: "/login?mode=signup", label: t("common.signup") },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center rounded-xl px-3 text-[0.9375rem] font-medium hover:bg-foreground/[0.05]"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function AccountMenu({
+  user,
+  showAdminNav = false,
+  compact = false,
+  adminMenus = [],
+  onOpen,
+}: {
+  user: AccountMenuUser
+  showAdminNav?: boolean
+  compact?: boolean
+  adminMenus?: AdminSidebarGroup[]
+  onOpen?: () => void
+}) {
+  const { open, setOpen, rootRef } = useMenu()
+  const menuId = useId()
+  const adminLinks = showAdminNav && user.isOwner
+  const { t } = useI18n()
 
   return (
     <div ref={rootRef} className="relative">

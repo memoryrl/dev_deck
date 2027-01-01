@@ -2,78 +2,44 @@
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
-import { MathUtils, MeshStandardMaterial, Vector3, type Group, type Mesh } from "three"
-import {
-  GREET_CLIP,
-  JUMP_CLIP,
-  RUN_CLIP,
-  RobotModel,
-  RobotSpeech,
-  WALK_CLIP,
-  skinFor,
-} from "@/components/landing/hero-topology/topology-robot"
+import { MathUtils, Vector3, type Group, type Material, type Mesh } from "three"
+import { DESK_W, HALF_W, SEATED_Y, type OfficeLayout, type Seat } from "@/components/landing/hero-topology/office-layout"
+import { OfficeRobot, type RobotPose } from "@/components/landing/hero-topology/office-robot"
+import { RobotSpeech } from "@/components/landing/hero-topology/topology-robot"
+import type { DeskKind } from "@/lib/landing/topology-modules"
 
 export type EscortPath = {
-  /** 스툴 위 로봇 발 위치(월드) */
+  /** 의자 위 로봇 발 위치(월드) */
   start: Vector3
-  /** 스툴에서 뛰어내려 착지하는 바닥 지점 */
+  /** 의자에서 뛰어내려 착지하는 바닥 지점 */
   landing: Vector3
   /** 착지 이후 순서대로 지나는 바닥 경로 — 마지막 두 점이 문 안쪽·문 밖 */
   waypoints: Vector3[]
 }
 
-const Y_AXIS = new Vector3(0, 1, 0)
-const DUPLICATE_EPS = 1e-3
-
-function pushUnique(list: Vector3[], point: Vector3) {
-  const last = list[list.length - 1]
-  if (last && last.distanceTo(point) < DUPLICATE_EPS) return
-  list.push(point)
-}
+/** 왼쪽 창가를 따라 문으로 가는 통로 */
+const AISLE_X = -HALF_W + 0.62
 
 /**
- * 좌석에서 출입문까지의 도보 경로를 만든다.
- * - 팀원: 스툴 뒤(책상 반대편)로 뛰어내려 → 그 열의 통로를 따라 문이 있는 앞쪽 복도(door.z)까지 →
- *   복도를 따라 문 안쪽 → 문 밖.
- * - 팀장(wide): 뒷벽 쪽으로는 공간이 없어 책상 왼쪽 끝을 돌아 → 파티션 앞 복도 → 옆벽 통로 → 문.
+ * 좌석에서 출입문까지의 도보 경로. 의자 뒤로 뛰어내려 → 그 줄 앞 통로를 따라 왼쪽 통로까지 →
+ * 문 앞 → 문 밖. 뒷책상(관리자)은 파티션 뒤 복도로 돌아 나온다.
  */
-export function buildEscortPath(args: {
-  seat: { position: [number, number, number]; rotationY: number; wide: boolean }
-  seatHeight: number
-  robotLocalZ: number
-  floor: { minX: number; maxX: number; minZ: number; maxZ: number }
-  /** 벽에서 통로까지의 여백 — 착지점 클램프와 벽 따라 걷는 x에 함께 쓴다 */
-  aisleMargin: number
-  /** 문 안쪽 통로 x(옆벽에서 aisleMargin만큼 안쪽)와 문 밖 x, 문의 z */
-  door: { insideX: number; outsideX: number; z: number }
-  /** 팀장 자리일 때만: 책상 앞과 파티션 사이 복도의 z, 책상 반폭 */
-  lead: { corridorZ: number; halfWidth: number } | null
-}): EscortPath {
-  const { seat, floor, door } = args
-  const margin = args.aisleMargin
-  const clampX = (x: number) => MathUtils.clamp(x, floor.minX + margin, floor.maxX - margin)
-  const clampZ = (z: number) => MathUtils.clamp(z, floor.minZ + margin, floor.maxZ - margin)
-
-  const seatPos = new Vector3(...seat.position)
-  const away = new Vector3(0, 0, 1).applyAxisAngle(Y_AXIS, seat.rotationY)
-  const start = new Vector3(0, 0, args.robotLocalZ).applyAxisAngle(Y_AXIS, seat.rotationY).add(seatPos)
-  start.y = args.seatHeight
-
-  const landing = start.clone().addScaledVector(away, 0.62)
-  landing.set(clampX(landing.x), 0, clampZ(landing.z))
-
+export function buildEscortPath(seat: Seat, layout: Pick<OfficeLayout, "minZ" | "doorZ">): EscortPath {
+  const [x, , z] = seat.chair
+  const start = new Vector3(x, SEATED_Y, z)
+  const landing = new Vector3(x, 0, z + 0.72)
+  const alongZ = seat.lead ? layout.minZ + 3.2 : Math.max(landing.z, layout.doorZ)
+  const points: [number, number][] = [
+    [x - (seat.lead ? 0.4 : DESK_W * 0.2), alongZ],
+    [AISLE_X, alongZ],
+    [AISLE_X, layout.doorZ],
+    [-HALF_W - 0.9, layout.doorZ],
+  ]
   const waypoints: Vector3[] = []
-  if (seat.wide && args.lead) {
-    const aroundX = seatPos.x - args.lead.halfWidth - 0.45
-    pushUnique(waypoints, new Vector3(aroundX, 0, landing.z))
-    pushUnique(waypoints, new Vector3(aroundX, 0, args.lead.corridorZ))
-    pushUnique(waypoints, new Vector3(door.insideX, 0, args.lead.corridorZ))
-  } else {
-    pushUnique(waypoints, new Vector3(landing.x, 0, door.z))
+  for (const [px, pz] of points) {
+    const point = new Vector3(px, 0, pz)
+    if (!waypoints.at(-1)?.equals(point)) waypoints.push(point)
   }
-  pushUnique(waypoints, new Vector3(door.insideX, 0, door.z))
-  pushUnique(waypoints, new Vector3(door.outsideX, 0, door.z))
-
   return { start, landing, waypoints }
 }
 
@@ -85,7 +51,7 @@ const HOP_ARC = 0.36
 const TURN_SPEED = 9
 const DOOR_TRIGGER_DISTANCE = 1.5
 const EXIT_HOLD = 0.35
-// 먼 자리에서도 3초 안팎에 문에 닿게 속도를 거리로 정한다. 빠르면 걷기 대신 뛰기 클립.
+// 먼 자리에서도 3초 안팎에 문에 닿게 속도를 거리로 정한다. 빠르면 걷기 대신 뛰기 동작.
 const WALK_TARGET_SECONDS = 2.8
 const MIN_SPEED = 1.7
 const MAX_SPEED = 3.1
@@ -103,12 +69,13 @@ function turnToward(current: number, target: number, delta: number) {
 
 /**
  * 메뉴/하위 메뉴를 고르면 그 책상의 로봇 대신 씬 최상위에 그려지는 "안내 로봇".
- * 스툴 위에서 "따라오세요!" 인사 → 뛰어내림 → 경로를 따라 문까지 → 문 열고 나가며
+ * 의자에서 "따라오세요!" 인사 → 뛰어내림 → 경로를 따라 문까지 → 문 열고 나가며
  * 사라짐 → `onExit`. 위치는 `positionRef`로 매 프레임 공유해 카메라가 따라가게 한다.
  */
 export function TopologyEscortRobot({
   path,
-  skinIndex,
+  kind,
+  yaw: seatYaw,
   speechTitle,
   speechDetail,
   doorOpenRef,
@@ -116,7 +83,9 @@ export function TopologyEscortRobot({
   onExit,
 }: {
   path: EscortPath
-  skinIndex: number
+  kind: DeskKind
+  /** 의자에 앉아 있던 방향 */
+  yaw: number
   speechTitle: string
   speechDetail: string
   doorOpenRef: MutableRefObject<number>
@@ -126,7 +95,6 @@ export function TopologyEscortRobot({
   const { camera } = useThree()
   const groupRef = useRef<Group>(null)
   const yawRef = useRef<Group>(null)
-  const skin = useMemo(() => skinFor(skinIndex), [skinIndex])
 
   const [phase, setPhase] = useState<Phase>("greet")
   const [speechVisible, setSpeechVisible] = useState(true)
@@ -136,8 +104,9 @@ export function TopologyEscortRobot({
   const segment = useRef(0)
   const exitedAt = useRef<number | null>(null)
   const exitCalled = useRef(false)
-  const fadeMaterials = useRef<MeshStandardMaterial[] | null>(null)
+  const fadeMaterials = useRef<Material[] | null>(null)
   const scratch = useRef(new Vector3())
+  const lookYaw = useRef<number | null>(0)
 
   const totalLength = useMemo(() => {
     let length = 0
@@ -149,7 +118,7 @@ export function TopologyEscortRobot({
     return length
   }, [path])
   const speed = MathUtils.clamp(totalLength / WALK_TARGET_SECONDS, MIN_SPEED, MAX_SPEED)
-  const walkClip = speed > RUN_THRESHOLD ? RUN_CLIP : WALK_CLIP
+  const walkPose: RobotPose = speed > RUN_THRESHOLD ? "run" : "walk"
   const doorInside = path.waypoints[path.waypoints.length - 2] ?? path.landing
   const doorOutside = path.waypoints[path.waypoints.length - 1] ?? path.landing
 
@@ -157,15 +126,15 @@ export function TopologyEscortRobot({
     const group = groupRef.current
     if (!group) return
     group.position.copy(path.start)
-    // 좌석 로봇은 이미 카메라를 보고 있었으므로 같은 방향으로 시작해 교체가 튀지 않게 한다
-    facing.current = facingFor(camera.position.x - path.start.x, camera.position.z - path.start.z)
+    // 앉아 있던 방향 그대로 시작해 교체가 튀지 않게 한다
+    facing.current = seatYaw
     if (yawRef.current) yawRef.current.rotation.y = facing.current
     positionRef.current = group.position
     return () => {
       positionRef.current = null
       doorOpenRef.current = 0
     }
-  }, [path, positionRef, doorOpenRef, camera])
+  }, [path, seatYaw, positionRef, doorOpenRef])
 
   function goTo(next: Phase) {
     phaseRef.current = next
@@ -174,20 +143,14 @@ export function TopologyEscortRobot({
   }
 
   function collectFadeMaterials(group: Group) {
-    const materials: MeshStandardMaterial[] = []
+    const materials: Material[] = []
     group.traverse((child) => {
-      const mesh = child as Mesh
-      if (!mesh.isMesh) return
-      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      for (const material of list) {
-        if (material instanceof MeshStandardMaterial) {
-          // 불투명으로 컴파일된 셰이더는 OPAQUE 정의로 alpha를 1로 고정한다 —
-          // transparent만 바꾸면 opacity가 무시되므로 프로그램을 다시 만들게 한다.
-          material.transparent = true
-          material.needsUpdate = true
-          materials.push(material)
-        }
-      }
+      const material = (child as Mesh).isMesh ? ((child as Mesh).material as Material) : null
+      if (!material) return
+      // 불투명으로 컴파일된 셰이더는 alpha를 1로 고정하므로 프로그램을 다시 만들게 한다
+      material.transparent = true
+      material.needsUpdate = true
+      materials.push(material)
     })
     return materials
   }
@@ -268,15 +231,14 @@ export function TopologyEscortRobot({
     yaw.rotation.y = facing.current
   })
 
-  const clip = phase === "greet" ? GREET_CLIP : phase === "hop" ? JUMP_CLIP : walkClip
-  const timeScale = phase === "walk" ? MathUtils.clamp(speed / 1.9, 0.9, 1.6) : 1
+  const pose: RobotPose = phase === "greet" ? "wave" : phase === "hop" ? "hop" : walkPose
 
   return (
     <group ref={groupRef} position={path.start}>
       <group ref={yawRef}>
-        <RobotModel skin={skin} clip={clip} timeScale={timeScale} />
+        <OfficeRobot kind={kind} pose={pose} lookYaw={lookYaw} />
       </group>
-      {phase !== "gone" && speechVisible ? <RobotSpeech title={speechTitle} detail={speechDetail} /> : null}
+      {phase !== "gone" && speechVisible ? <RobotSpeech title={speechTitle} detail={speechDetail} above /> : null}
     </group>
   )
 }

@@ -125,67 +125,6 @@ export async function SteamLibrarySkeleton() {
   )
 }
 
-export async function SteamShowcaseSkeleton() {
-  return (
-    <Screen label={(await getT()).t("loading.steamSection")} className="mx-auto max-w-6xl px-5 pb-16">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-10 w-10 rounded-full" />
-          <Skeleton className="h-9 w-28" />
-        </div>
-        <Skeleton className="h-4 w-12" />
-      </div>
-      <Skeleton className="mt-5 h-12 w-full rounded-full" />
-      <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-3 md:grid-rows-2">
-        <Skeleton className="min-h-96 rounded-2xl md:row-span-2" />
-        {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="overflow-hidden rounded-2xl border bg-card">
-            <Skeleton className="h-48 w-full rounded-none" />
-            <div className="p-3">
-              <Skeleton className="h-4 w-2/3" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <Skeleton className="mt-12 h-7 w-28" />
-      <div className="mt-5 space-y-3">
-        {Array.from({ length: 2 }).map((_, index) => (
-          <div key={index} className="flex gap-4 rounded-2xl border bg-card p-3">
-            <Skeleton className="h-[7.5rem] w-[13.5rem] shrink-0 rounded-lg" />
-            <div className="flex-1 space-y-2 py-1">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-2/3" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </Screen>
-  )
-}
-
-export async function LatestColumnsSkeleton() {
-  return (
-    <Screen label={(await getT()).t("loading.latest")} className="mx-auto max-w-6xl px-5 py-16">
-      <div className="grid gap-10 md:grid-cols-2">
-        {Array.from({ length: 2 }).map((_, column) => (
-          <div key={column} className="space-y-4">
-            <Skeleton className="h-8 w-32" />
-            <div className="divide-y border-y bg-white dark:bg-card">
-              {Array.from({ length: 4 }).map((__, index) => (
-                <div key={index} className="space-y-2 px-4 py-4 sm:px-5">
-                  <Skeleton className="h-5 w-3/4" />
-                  <Skeleton className="h-3 w-48" />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </Screen>
-  )
-}
-
 export function CommentSectionSkeleton() {
   return (
     <div className="mt-10 space-y-4">
@@ -254,18 +193,15 @@ export async function DashboardPageSkeleton({ variant = "list" }: { variant?: "l
 export async function HomeLandingSkeleton() {
   return (
     <Screen label={(await getT()).t("loading.landing")}>
-      <div className="mx-auto max-w-6xl px-5 pb-6 pt-8">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="rounded-2xl border bg-card px-4 py-4">
-              <Skeleton className="h-3 w-16" />
-              <Skeleton className="mt-3 h-8 w-12" />
-            </div>
-          ))}
+      <div className="border-t bg-card py-12 lg:py-16">
+        <div className="mx-auto max-w-[86rem] px-5 lg:px-12">
+          <Skeleton className="h-10 w-40" />
+          <div className="mt-6 grid gap-5 lg:mt-8 lg:grid-cols-2 lg:gap-6">
+            <Skeleton className="h-[28rem] rounded-2xl" />
+            <Skeleton className="h-[28rem] rounded-2xl" />
+          </div>
         </div>
       </div>
-      <LatestColumnsSkeleton />
-      <SteamShowcaseSkeleton />
     </Screen>
   )
 }

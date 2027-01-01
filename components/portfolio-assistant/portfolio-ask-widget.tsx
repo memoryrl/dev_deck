@@ -164,7 +164,7 @@ export function PortfolioAskWidget({ signedIn }: { signedIn: boolean }) {
   const showGreeting = (historyReady || !signedIn) && messages.length === 0 && !loadingHistory
 
   return (
-    <div className="fixed bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4.25rem))] right-[max(1.25rem,env(safe-area-inset-right))] z-40">
+    <div className="portfolio-ask fixed bottom-[max(5rem,calc(env(safe-area-inset-bottom)+4.25rem))] right-[max(1.25rem,env(safe-area-inset-right))] z-40">
       {open ? (
         <div className="mb-3 flex h-[min(32rem,70dvh)] w-[min(23rem,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-3xl border bg-card shadow-[0_24px_60px_-24px_rgba(0,0,0,0.35)]">
           <div className="flex items-start justify-between gap-2 border-b px-4 py-3.5">
@@ -287,7 +287,7 @@ export function PortfolioAskWidget({ signedIn }: { signedIn: boolean }) {
       <Button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="h-12 gap-2 rounded-full px-5 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.4)]"
+        className="h-12 gap-2 rounded-full bg-foreground px-5 text-background hover:bg-foreground/90 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.4)]"
         aria-expanded={open}
         aria-label={open ? t("portfolioAsk.close") : t("portfolioAsk.open")}
       >

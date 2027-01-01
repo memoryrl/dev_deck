@@ -3,14 +3,13 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useCallback, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
-import { ArrowUpRight, ChevronDown, Menu, X } from "lucide-react"
+import { ArrowUpRight, Menu, X } from "lucide-react"
 import { EscortOverlay } from "@/components/landing/hero-topology/escort-overlay"
-import { AccountMenu } from "@/components/layout/account-menu"
-import { AuthSegment } from "@/components/layout/auth-segment"
+import { AccountMenu, GuestMenu } from "@/components/layout/account-menu"
 import { BrandMark } from "@/components/layout/brand-mark"
 import { PublicMobileNav } from "@/components/layout/public-mobile-nav"
 import { NotificationCenter } from "@/components/notifications/notification-center"
-import { MENU_ICON, megaIdFromLabelKey, publicMenus, SCENE_LINE, type MegaId } from "@/components/layout/public-nav-data"
+import { megaIdFromLabelKey, publicMenus, type MegaId } from "@/components/layout/public-nav-data"
 import { ThemeToggle } from "@/components/layout/theme-toggle"
 import { useI18n } from "@/components/i18n/i18n-provider"
 import { escortLinkClick } from "@/lib/landing/escort-bus"
@@ -21,135 +20,47 @@ import type { SessionUserView } from "@/lib/auth/session-user"
 import type { NavNode } from "@/types/menu"
 import type { AdminSidebarGroup } from "@/components/layout/admin-nav"
 
-type SceneId = MegaId | "default"
+const navItem =
+  "inline-flex min-h-11 items-center rounded-xl px-3.5 text-base font-medium text-foreground transition-colors hover:bg-foreground/[0.06]"
+const iconButton = "size-11 rounded-xl [&_svg]:size-5"
 
-const PHOTO_POOLS: Record<SceneId, string[]> = {
-  default: [
-    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1519389950473-47ba0277781c?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1920&q=70",
-  ],
-  prompt: [
-    "https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1920&q=70",
-  ],
-  career: [
-    "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1486312338219-ce68d2c6f44d?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=1920&q=70",
-  ],
-  games: [
-    "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1538481199705-c710c4e965fc?auto=format&fit=crop&w=1920&q=70",
-  ],
-  community: [
-    "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1543269865-cbf427effbad?auto=format&fit=crop&w=1920&q=70",
-    "https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1920&q=70",
-  ],
-}
-
-const SCENE_TINT: Record<SceneId, string> = {
-  default: "bg-transparent",
-  prompt: "bg-[hsl(var(--lux-champagne)/0.1)]",
-  career: "bg-[hsl(var(--lux-cognac)/0.1)]",
-  games: "bg-[hsl(var(--lux-espresso)/0.1)]",
-  community: "bg-[hsl(214_30%_36%/0.1)]",
-}
-
-function pickPhoto(pool: string[]) {
-  return pool[Math.floor(Math.random() * pool.length)]
-}
-
-function PhotoSkin({ src, scene }: { src?: string; scene: SceneId }) {
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className="absolute inset-[-12px] bg-cover bg-center bg-fixed"
-        style={{
-          backgroundColor: "hsl(var(--background))",
-          backgroundImage: src ? `url("${src}")` : undefined,
-        }}
-      />
-      <div className="absolute inset-0 bg-background/85 backdrop-blur-2xl dark:bg-background/80" />
-      <div className={cn("absolute inset-0 transition-colors duration-500", SCENE_TINT[scene])} />
-      <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-foreground/10 to-transparent" />
-    </div>
-  )
+const HIGHLIGHT_BG: Record<MegaId | "default", string> = {
+  prompt: "bg-[#1f63bf]",
+  career: "bg-[#138254]",
+  games: "bg-[#c23f2c]",
+  community: "bg-[#7443bd]",
+  default: "bg-[#1649d8]",
 }
 
 function MegaHighlight({
   href,
-  photo,
   scene,
-  label,
   title,
   body,
   cta,
-  icon: Icon,
   onNavigate,
 }: {
   href: string
-  photo?: string
-  scene: SceneId
-  label: string
+  scene: keyof typeof HIGHLIGHT_BG
   title: string
   body: string
   cta: string
-  icon?: (typeof MENU_ICON)[MegaId]
   onNavigate: (event: ReactMouseEvent<HTMLAnchorElement>) => void
 }) {
-  const [broken, setBroken] = useState(false)
-  const showPhoto = Boolean(photo) && !broken
-
-  useEffect(() => {
-    setBroken(false)
-  }, [photo])
-
   return (
     <Link
       href={href}
-      className="group relative flex min-h-[17rem] flex-col justify-between overflow-hidden p-6 text-white md:border-r md:border-white/10"
+      className={cn("group flex min-h-[14rem] flex-col justify-between p-7 text-white", HIGHLIGHT_BG[scene])}
       onClick={onNavigate}
     >
-      <div aria-hidden className="absolute inset-0">
-        {showPhoto ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={photo}
-            src={photo}
-            alt=""
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-            onError={() => setBroken(true)}
-          />
-        ) : (
-          <div
-            className={cn(
-              "h-full w-full",
-              scene === "prompt" && "bg-[hsl(var(--lux-champagne))]",
-              scene === "career" && "bg-[hsl(var(--lux-cognac))]",
-              scene === "games" && "bg-[hsl(var(--lux-espresso))]",
-              scene === "default" && "bg-foreground"
-            )}
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/50 to-black/30" />
-        <div className="absolute inset-0 bg-black/25 transition-colors duration-300 group-hover:bg-black/10" />
-      </div>
-      <div className="relative z-10 drop-shadow-[0_1px_10px_rgba(0,0,0,0.75)]">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-white/75">
-          {Icon ? <Icon className="size-3.5 opacity-80" /> : null}
-          {label}
-        </p>
-        <h2 className="mt-4 font-display text-2xl font-bold tracking-tight text-white">{title}</h2>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-white/85">{body}</p>
-      </div>
-      <p className="relative z-10 mt-8 inline-flex items-center gap-1 text-sm font-semibold text-white drop-shadow-[0_1px_10px_rgba(0,0,0,0.75)]">
+      <span>
+        <span className="block font-display text-2xl font-bold tracking-tight">{title}</span>
+        <span className="mt-2 block max-w-sm break-keep text-[0.9375rem] leading-relaxed text-white/90">{body}</span>
+      </span>
+      <span className="mt-8 inline-flex items-center gap-1.5 text-[0.9375rem] font-semibold">
         {cta}
-        <ArrowUpRight className="size-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-      </p>
+        <ArrowUpRight className="size-4" aria-hidden />
+      </span>
     </Link>
   )
 }
@@ -189,7 +100,6 @@ export function PublicHeaderNav({
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
-  const [photos, setPhotos] = useState<Partial<Record<SceneId, string>>>({})
   const rootRef = useRef<HTMLDivElement>(null)
   const labelId = useId()
   const { t, locale } = useI18n()
@@ -213,7 +123,7 @@ export function PublicHeaderNav({
   )
   const activeNode = nodes.find((menu) => menu.id === open)
   // DB 메뉴 id는 UUID라 MegaId(prompt/career/games)와 다르다.
-  // label_key(또는 한글 라벨에서 추론한 키)로 static mega 카피(부연설명·아이콘·씬)를 맞춘다.
+  // label_key(또는 한글 라벨에서 추론한 키)로 static mega 카피(부연설명·색)를 맞춘다.
   const staticMega =
     publicMenus.find((menu) => menu.id === open) ??
     (activeNode
@@ -221,10 +131,7 @@ export function PublicHeaderNav({
         publicMenus.find((menu) => menu.id === megaIdFromLabelKey(activeNode.labelKey)) ??
         publicMenus.find((menu) => t(menu.labelKey) === activeNode.label)
       : undefined)
-  const scene: SceneId = staticMega?.id ?? "default"
-  const ActiveIcon = staticMega ? MENU_ICON[staticMega.id] : undefined
   const highlightHref = staticMega ? staticMega.highlight.href : activeNode?.children[0]?.href ?? "/"
-  const photo = photos[scene]
   const closeDrawer = useCallback(() => setDrawer(false), [])
 
   // 메뉴 링크 클릭: 메가 메뉴를 닫고, 랜딩 토폴로지가 보이는 중이면 로봇 안내 연출을 거쳐 이동한다
@@ -232,21 +139,6 @@ export function PublicHeaderNav({
     setOpen(null)
     escortLinkClick(event, { href, label, menuId })
   }
-
-  useEffect(() => {
-    const next = {
-      default: pickPhoto(PHOTO_POOLS.default),
-      prompt: pickPhoto(PHOTO_POOLS.prompt),
-      career: pickPhoto(PHOTO_POOLS.career),
-      games: pickPhoto(PHOTO_POOLS.games),
-      community: pickPhoto(PHOTO_POOLS.community),
-    }
-    setPhotos(next)
-    Object.values(next).forEach((url) => {
-      const img = new Image()
-      img.src = url
-    })
-  }, [])
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
@@ -273,21 +165,18 @@ export function PublicHeaderNav({
     <div ref={rootRef} className="relative" data-escort-handled="">
       <div
         className={cn(
-          "relative",
-          activeNode && "absolute inset-x-0 top-0 z-40",
+          "relative border-b bg-card",
+          activeNode && "absolute inset-x-0 top-0 z-40 shadow-[0_24px_48px_-28px_rgb(14_28_54/0.45)]",
           drawer && "z-[60]"
         )}
       >
-        <PhotoSkin src={photo} scene={scene} />
-        <div className="theme-w-header relative z-10 mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-5">
+        <div className="theme-w-header relative z-10 mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-5 lg:h-[4.75rem] lg:px-12">
           <Link href="/" onClick={() => setOpen(null)}>
-            <BrandMark subtitle={t("landing.kicker")} />
+            <BrandMark className="[&_svg]:hidden lg:[&_svg]:block" />
           </Link>
-          <nav className="hidden items-center justify-end gap-1 lg:flex">
+          <nav className="hidden items-center justify-end gap-1 lg:flex xl:gap-5">
             {nodes.map((menu) => {
               const expanded = open === menu.id
-              const megaId = (menu.id as MegaId) in MENU_ICON ? (menu.id as MegaId) : megaIdFromLabelKey(menu.labelKey)
-              const Icon = megaId ? MENU_ICON[megaId] : undefined
               const current =
                 isActiveHref(activeHref, menu.href) || menu.children.some((child) => isActiveHref(activeHref, child.href))
               const rootHref = menu.href
@@ -297,8 +186,8 @@ export function PublicHeaderNav({
                     key={menu.id}
                     href={rootHref}
                     className={cn(
-                      "inline-flex items-center rounded-full px-3 py-1.5 text-sm font-medium text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-                      current && "font-bold text-foreground"
+                      navItem,
+                      current && "font-bold"
                     )}
                     aria-current={current ? "page" : undefined}
                     onClick={(event) => navigate(event, rootHref, menu.label, menu.id)}
@@ -312,57 +201,33 @@ export function PublicHeaderNav({
                   key={menu.id}
                   type="button"
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-                    expanded && "bg-foreground/[0.08] text-foreground",
-                    current && "font-bold text-foreground"
+                    navItem,
+                    expanded && "bg-foreground/[0.07]",
+                    current && "font-bold"
                   )}
                   aria-expanded={expanded}
                   aria-controls={`${labelId}-panel`}
                   onClick={() => setOpen(expanded ? null : menu.id)}
                 >
-                  {Icon ? <Icon className="size-3.5 opacity-70" /> : null}
                   {menu.label}
-                  <ChevronDown className={cn("size-3.5 opacity-50 transition-transform", expanded && "rotate-180")} />
                 </button>
               )
             })}
-            {account ? (
-              <div className="ml-1">
-                <AccountMenu
-                  user={account}
-                  showAdminNav
-                  adminMenus={adminMenus}
-                  onOpen={() => {
-                    setOpen(null)
-                    setDrawer(false)
-                  }}
-                />
-              </div>
-            ) : (
-              <AuthSegment size="sm" className="ml-1" onNavigate={() => setOpen(null)} />
-            )}
+            <span aria-hidden className="mx-3 h-5 w-px bg-border" />
+            <ThemeToggle className={iconButton} />
             {account ? <NotificationCenter userKey={account.email} /> : null}
-            <ThemeToggle className="rounded-full border-0 bg-transparent shadow-none hover:bg-foreground/[0.06]" />
+            {account ? (
+              <AccountMenu user={account} showAdminNav adminMenus={adminMenus} onOpen={() => setOpen(null)} />
+            ) : (
+              <GuestMenu className={navItem} onOpen={() => setOpen(null)} />
+            )}
           </nav>
           <div className="flex items-center gap-1 lg:hidden">
             {account ? <NotificationCenter userKey={account.email} /> : null}
-            {account ? (
-              <AccountMenu
-                user={account}
-                showAdminNav
-                compact
-                adminMenus={adminMenus}
-                onOpen={() => {
-                  setOpen(null)
-                  setDrawer(false)
-                }}
-              />
-            ) : (
-              <AuthSegment size="sm" onNavigate={() => setOpen(null)} />
-            )}
+            <ThemeToggle className={iconButton} />
             <button
               type="button"
-              className="relative z-[70] inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-foreground/[0.06]"
+              className="relative z-[70] -mr-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-xl hover:bg-foreground/[0.06]"
               aria-expanded={drawer}
               aria-controls="public-mobile-nav"
               aria-label={drawer ? t("common.closeMenu") : t("common.openMenu")}
@@ -386,17 +251,14 @@ export function PublicHeaderNav({
             role="region"
             aria-label={activeNode.label}
           >
-            <div className="theme-w-header mx-auto max-w-6xl px-5 pb-8 pt-2">
-              <div className="grid overflow-hidden rounded-2xl bg-background/70 ring-1 ring-foreground/10 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1.65fr)]">
+            <div className="theme-w-header mx-auto max-w-6xl px-5 pb-8 pt-2 lg:px-12">
+              <div className="grid overflow-hidden rounded-2xl border bg-background md:grid-cols-[minmax(0,1.15fr)_minmax(0,1.65fr)]">
                 <MegaHighlight
                   href={highlightHref}
-                  photo={photo}
-                  scene={scene}
-                  label={activeNode.label}
+                  scene={staticMega?.id ?? "default"}
                   title={staticMega ? staticMega.highlight.title : activeNode.label}
                   body={staticMega ? t(staticMega.highlight.bodyKey) : t("mega.fallbackBody")}
                   cta={staticMega ? t(staticMega.highlight.ctaKey) : activeNode.children[0]?.label ?? t("common.shortcut")}
-                  icon={ActiveIcon}
                   onNavigate={(event) => navigate(event, highlightHref, activeNode.label, activeNode.id)}
                 />
                 <div className="grid gap-1 p-3 sm:grid-cols-2 sm:p-4">
@@ -409,7 +271,7 @@ export function PublicHeaderNav({
                         .filter((group) => group.links.length > 0)
                         .map((group) => (
                         <div key={group.titleKey} className="px-2 py-2">
-                          <p className="px-3 text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                          <p className="px-3 text-xs font-semibold text-muted-foreground">
                             {t(group.titleKey)}
                           </p>
                           <ul className="mt-2 space-y-0.5">
@@ -437,7 +299,7 @@ export function PublicHeaderNav({
                       ))
                     : (
                         <div className="px-2 py-2 sm:col-span-2">
-                          <p className="px-3 text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                          <p className="px-3 text-xs font-semibold text-muted-foreground">
                             {t("common.shortcut")}
                           </p>
                           <ul className="mt-2 space-y-0.5">
@@ -464,21 +326,9 @@ export function PublicHeaderNav({
             </div>
           </div>
         ) : null}
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0",
-            staticMega
-              ? SCENE_LINE[staticMega.id]
-              : activeNode
-                ? SCENE_LINE.prompt
-                : "h-px bg-gradient-to-r from-transparent via-foreground/10 to-transparent"
-          )}
-        />
       </div>
       {activeNode ? (
-        <div className="invisible px-5 py-3" aria-hidden>
-          <BrandMark subtitle={t("landing.kicker")} />
-        </div>
+        <div className="h-14 lg:h-[4.75rem]" aria-hidden />
       ) : null}
       <PublicMobileNav
         open={drawer}

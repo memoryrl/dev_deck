@@ -6,17 +6,19 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { createPortal } from "react-dom"
 import { ArrowRight } from "lucide-react"
 import { useI18n } from "@/components/i18n/i18n-provider"
+import { supportsWebGL } from "@/lib/dom/webgl"
 import {
   escortAnyLinkClick,
   escortTargetLabel,
   isExternalHref,
   registerEscortHandler,
   resolveEscortModule,
+  warmRoute,
 } from "@/lib/landing/escort-bus"
 import { topologyFromNavNodes, type TopologyData } from "@/lib/landing/topology-modules"
 import type { NavNode } from "@/types/menu"
 
-// 랜딩의 토폴로지 슬라이드가 화면에 없을 때(다른 페이지, 클래식 히어로) 헤더·푸터·모바일
+// 홈의 3D 사무실이 아직 없을 때(다른 페이지, 모바일 첫 화면) 헤더·푸터·모바일
 // 메뉴를 누르면 이 오버레이가 대신 나선다. 화면 전체를 토폴로지 방으로 덮고, 해당 메뉴의
 // 로봇이 "따라오세요" 하며 문 밖으로 나간 뒤 베일을 올리고 실제 이동한다 — 목적지의
 // 스켈레톤 UI가 보이기 전에 안내 연출이 먼저 나온다. 방 데이터는 헤더가 이미 가진
@@ -36,7 +38,6 @@ function loadScene() {
 
 const TopologyScene = dynamic(() => loadScene().then((mod) => mod.TopologyScene), {
   ssr: false,
-  loading: () => <SceneLoading />,
 })
 
 // 문을 나간 뒤 베일 화면에 띄우는 "서류 더미를 뒤지는 로봇" 장면 — 베일이 뜰 때만 불러온다
@@ -111,10 +112,14 @@ export function EscortOverlay({
   const hasSeated = data.modules.some((module) => !module.vacant)
   const [escort, setEscort] = useState<Escort | null>(null)
   const [leaving, setLeaving] = useState(false)
+  // 로봇 모델까지 다 받아 첫 프레임이 그려졌는지 — 그 전에는 빈 화면 대신 로딩 문구를 보인다
+  const [sceneReady, setSceneReady] = useState(false)
   // 베일이 다 덮인 뒤에는 씬을 먼저 내리고 나서 이동한다. 이동 커밋에서 헤더가 새 props로
   // 다시 그려지며 Canvas가 리렌더 직후 언마운트되면 R3F의 비동기 configure→render가
   // 사라진 컨테이너에 이벤트를 붙이려다 터지는 경합이 있어서다.
   const [sceneDone, setSceneDone] = useState(false)
+  // "바로 이동"을 눌렀는지 — 새 3D 장면을 띄우느라 이동이 늦어지지 않게 문구만 보인다
+  const [skipped, setSkipped] = useState(false)
   const navigated = useRef(false)
   const leavingRef = useRef(false)
   const timers = useRef<number[]>([])
@@ -130,7 +135,9 @@ export function EscortOverlay({
     leavingRef.current = false
     setEscort(null)
     setLeaving(false)
+    setSceneReady(false)
     setSceneDone(false)
+    setSkipped(false)
   }, [])
 
   const navigateTo = useCallback(
@@ -144,12 +151,17 @@ export function EscortOverlay({
     [router]
   )
 
-  // 베일을 올리고 다 덮이면 이동한다 — 로봇이 나간 뒤에도, "바로 이동"도, 안전 타임아웃도 같은 길
+  // 로봇이 나간 뒤나 안전 타임아웃에는 베일을 올리고 다 덮이면 이동한다. "바로 이동"은 덮이기를 기다리지 않는다
   const leave = useCallback(
-    (href: string) => {
+    (href: string, now = false) => {
       if (leavingRef.current) return
       leavingRef.current = true
       setLeaving(true)
+      if (now) {
+        setSkipped(true)
+        navigateTo(href)
+        return
+      }
       timers.current.push(window.setTimeout(() => navigateTo(href), LEAVE_VEIL_MS))
     },
     [navigateTo]
@@ -165,9 +177,11 @@ export function EscortOverlay({
         if (escort) return true
         // 이미 있는 화면으로의 링크는 주소가 안 바뀌어 오버레이가 걷히지 않으므로 연출을 건너뛴다
         if (request.href === currentLocation()) return false
+        // 3D를 못 쓰면 빈 화면에서 기다리게 하지 않고 바로 이동한다
+        if (!supportsWebGL()) return false
         const target = resolveEscortModule(data.modules, request)
         if (!target) return false
-        if (!isExternalHref(request.href)) router.prefetch(request.href)
+        warmRoute(router, request.href)
         navigated.current = false
         leavingRef.current = false
         const label = request.strict ? escortTargetLabel(target, request.href, request.label) : request.label
@@ -203,17 +217,23 @@ export function EscortOverlay({
       {escort
         ? createPortal(
             <div
-              className="topology-escort-overlay bg-[#efe6d8] dark:bg-[#1d1a17]"
+              className="topology-escort-overlay bg-background"
               role="dialog"
               aria-modal="true"
               aria-label={t("landing.robotFollowMeDetail", { label: escort.label })}
             >
+              {!sceneReady && !leaving ? (
+                <div className="absolute inset-0">
+                  <SceneLoading />
+                </div>
+              ) : null}
               {!sceneDone ? (
                 <TopologyScene
                   data={escort.data}
                   activeModuleId={escort.moduleId}
                   onSelectModule={() => {}}
-                  active
+                  free
+                  onReady={() => setSceneReady(true)}
                   escortModuleId={escort.moduleId}
                   escortSpeech={{
                     title: t("landing.robotFollowMe"),
@@ -227,7 +247,7 @@ export function EscortOverlay({
                 <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center md:bottom-8">
                   <button
                     type="button"
-                    onClick={() => leave(escort.href)}
+                    onClick={() => leave(escort.href, true)}
                     className="topology-escort-skip pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-background/80 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-md transition hover:bg-background"
                   >
                     {t("landing.escortSkip")}
@@ -238,9 +258,11 @@ export function EscortOverlay({
 
               {leaving ? (
                 <div className="topology-leave-veil" role="status" aria-live="polite">
-                  <div aria-hidden className="topology-leave-search">
-                    <EscortSearch skinIndex={Math.max(escort.data.modules.findIndex((module) => module.id === escort.moduleId), 0)} />
-                  </div>
+                  {skipped ? null : (
+                    <div aria-hidden className="topology-leave-search">
+                      <EscortSearch kind={escort.data.modules.find((module) => module.id === escort.moduleId)?.kind ?? "admin"} />
+                    </div>
+                  )}
                   <p className="topology-leave-veil-text">{t("landing.escortLeaving", { label: escort.label })}</p>
                 </div>
               ) : null}

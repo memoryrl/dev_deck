@@ -71,7 +71,7 @@ async function CareerArticle({ post, canShare = false }: { post: CareerPost; can
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Badge>{post.post_type}</Badge>
-        {[...(post.skills ?? []), ...(post.tags ?? [])].map((item) => (
+        {[...new Set([...(post.skills ?? []), ...(post.tags ?? [])])].map((item) => (
           <Badge key={item}>{item}</Badge>
         ))}
       </div>

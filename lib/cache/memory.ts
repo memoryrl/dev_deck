@@ -9,6 +9,7 @@ export const MEMORY_TTL = {
   board: 60_000,
   previewEmbed: 30 * 60_000,
   menusSeeded: 10 * 60_000,
+  healthLive: 30_000,
 } as const
 
 export const memoryKey = {
@@ -22,6 +23,7 @@ export const memoryKey = {
   boardAll: "board:system:all",
   previewEmbed: (url: string) => `preview:embed:${url}`,
   menusSeeded: "menus:seeded",
+  healthLive: "health:live",
   adminMenusSeeded: "menus:admin-seeded",
 }
 
