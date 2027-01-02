@@ -169,6 +169,7 @@
     "robotFollowMe": "Follow me!",
     "robotFollowMeDetail": "I'll walk you over to {{label}}.",
     "escortSkip": "Go now",
+    "escortHideToday": "Don't show again today",
     "escortLeaving": "Heading to {{label}}…",
     "recentPlayed": "Recently played",
     "modulePrompt": "Save vibe-coding prompts and copy them in one tap.",

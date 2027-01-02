@@ -169,6 +169,7 @@
     "robotFollowMe": "따라오세요!",
     "robotFollowMeDetail": "{{label}} 화면까지 제가 안내해 드릴게요.",
     "escortSkip": "바로 이동",
+    "escortHideToday": "오늘 더 이상 표시하지 않습니다",
     "escortLeaving": "{{label}} 화면으로 이동하고 있어요…",
     "recentPlayed": "최근 플레이",
     "modulePrompt": "바이브 코딩 프롬프트를 저장하고 한 번에 복사합니다.",

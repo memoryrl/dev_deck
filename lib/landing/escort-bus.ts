@@ -62,7 +62,28 @@ export function warmRoute(router: ReturnType<typeof useRouter>, href: string) {
   } else router.prefetch(href, { kind: "full" as PrefetchKind })
 }
 
+const HIDDEN_DAY_KEY = "devdeck:escort-hidden-day"
+
+/** 체크한 날짜를 저장해 두고 오늘과 비교한다 — 방문자 기준 자정이 지나면 저절로 다시 보인다 */
+export function isEscortHiddenToday() {
+  try {
+    return window.localStorage.getItem(HIDDEN_DAY_KEY) === new Date().toDateString()
+  } catch {
+    return false
+  }
+}
+
+export function setEscortHiddenToday(hidden: boolean) {
+  try {
+    if (hidden) window.localStorage.setItem(HIDDEN_DAY_KEY, new Date().toDateString())
+    else window.localStorage.removeItem(HIDDEN_DAY_KEY)
+  } catch {
+    // 저장소를 못 쓰면 계속 보여 준다
+  }
+}
+
 export function requestEscort(request: EscortRequest): boolean {
+  if (isEscortHiddenToday()) return false
   if (primary?.(request)) return true
   return fallback ? fallback(request) : false
 }

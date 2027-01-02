@@ -17,6 +17,7 @@ import {
 } from "react"
 import { createPortal } from "react-dom"
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, Minus, Plus, RotateCcw, X } from "lucide-react"
+import { EscortControls } from "@/components/landing/hero-topology/escort-controls"
 import { useI18n } from "@/components/i18n/i18n-provider"
 import { computeLayout, labelAnchor, OVERSCAN, projectHome } from "@/components/landing/hero-topology/office-layout"
 import { useThemeConfig } from "@/components/theme/theme-config-provider"
@@ -501,19 +502,14 @@ export function HeroSection({ topology, children }: { topology: TopologyData; ch
 
             {/* 안내 연출을 기다리기 싫으면 바로 이동 */}
             {escort && !leaving ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => {
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
+                <EscortControls
+                  onSkip={() => {
                     // 기다리지 않고 바로 옮기되, 새 화면이 올 때까지 눌렸다는 표시로 베일을 함께 올린다
                     setLeaving(true)
                     navigateTo(escort.href)
                   }}
-                  className="topology-escort-skip pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border bg-card px-4 text-sm font-semibold text-card-foreground"
-                >
-                  {t("landing.escortSkip")}
-                  <ArrowRight className="size-3.5" aria-hidden />
-                </button>
+                />
               </div>
             ) : null}
           </div>

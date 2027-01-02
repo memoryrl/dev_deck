@@ -4,12 +4,13 @@ import dynamic from "next/dynamic"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { ArrowRight } from "lucide-react"
+import { EscortControls } from "@/components/landing/hero-topology/escort-controls"
 import { useI18n } from "@/components/i18n/i18n-provider"
 import { supportsWebGL } from "@/lib/dom/webgl"
 import {
   escortAnyLinkClick,
   escortTargetLabel,
+  isEscortHiddenToday,
   isExternalHref,
   registerEscortHandler,
   resolveEscortModule,
@@ -195,7 +196,8 @@ export function EscortOverlay({
   }, [escort, data, router, leave])
 
   useEffect(() => {
-    if (!hasSeated) return
+    // 오늘 그만 보기로 했으면 쓰지 않을 3D를 미리 받지 않는다
+    if (!hasSeated || isEscortHiddenToday()) return
     return warmScene()
   }, [hasSeated])
 
@@ -244,15 +246,8 @@ export function EscortOverlay({
               ) : null}
 
               {!leaving ? (
-                <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center md:bottom-8">
-                  <button
-                    type="button"
-                    onClick={() => leave(escort.href, true)}
-                    className="topology-escort-skip pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-background/80 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-sm ring-1 ring-foreground/10 backdrop-blur-md transition hover:bg-background"
-                  >
-                    {t("landing.escortSkip")}
-                    <ArrowRight className="size-3.5" />
-                  </button>
+                <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-3 md:bottom-8">
+                  <EscortControls onSkip={() => leave(escort.href, true)} />
                 </div>
               ) : null}
 
