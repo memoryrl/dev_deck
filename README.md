@@ -29,6 +29,7 @@ AI로 일하는 방식, 회사 프로젝트에서 쌓인 역할, Steam에서 보
 | **PromptKit** | `/p/[id]`, `/b/prompts` | 재사용 가능한 바이브 코딩 템플릿. 상세에서 예상 결과물을 보고 본문을 한 번에 복사합니다. |
 | **CareerLog** | [`/work`](https://devdeck-blue.vercel.app/work) | 참여 프로젝트, 스킬, 노트. 회사·역할·기간이 붙은 게시판과 블로그 본문입니다. |
 | **Steam Tracker** | [`/games`](https://devdeck-blue.vercel.app/games) | 보유 게임, 누적 플레이타임, 별점과 한줄 리뷰, UMPC 프리셋. |
+| **뉴스** | [`/b/news`](https://devdeck-blue.vercel.app/b/news) | 국내·해외 주요 뉴스 브리핑. Muse AI가 정기적으로 등록하고, 날씨와 기사를 카드로 나눠 보여 줍니다. |
 | **게시판** | `/b/[slug]` | 공지사항·자유게시판 등 사이트 메뉴로 연 범용 게시판. 댓글과 글 크기 조절 리더가 따라갑니다. |
 | **오픈소스** | [`/opensource`](https://devdeck-blue.vercel.app/opensource) | Frontend / Backend에서 쓰는 패키지명, 버전, 라이선스. |
 
@@ -52,11 +53,29 @@ AI로 일하는 방식, 회사 프로젝트에서 쌓인 역할, Steam에서 보
 
 ---
 
+## 뉴스 브리핑 — Muse AI가 쓰는 게시판
+
+뉴스 수집과 요약은 외부 에이전트인 Muse AI가 맡고, DevDeck은 받은 글을 저장하고 보여 줍니다. DevDeck이 언론사 사이트를 직접 크롤링하지는 않습니다.
+
+```text
+Muse AI  ──►  뉴스 수집·요약  ──►  POST /api/news (Bearer 키)  ──►  /b/news 에 바로 공개
+```
+
+- **등록만 허용** — API로는 글을 고치거나 지울 수 없습니다. 수정·삭제는 소유자만 합니다.
+- **중복 방지** — 같은 `ingest_key`로 다시 보내면 새 글을 만들지 않고 기존 글을 돌려줍니다.
+- **호출 제한** — IP당 1시간 30회, 전체 1시간 60회. 인증 실패는 IP당 15분 20회까지입니다.
+- **카드 화면** — 본문이 정해진 형식이면 날씨, 구역, 순위, 언론사로 나눠 보여 주고, 형식이 다르면 일반 본문으로 보여 줍니다. 항목별 썸네일은 선택입니다.
+
+요청 필드와 본문 형식은 [API 문서](./docs/04-api.md)의 `POST /api/news`에 있습니다.
+
+---
+
 ## 지금 들어가 있는 것
 
 최근에 사이트에 붙은 것들입니다.
 
 - **3D 사무실 히어로** — 회전·확대·축소, 로봇을 누르면 돌아서서 인사하고 안내. 낮/밤은 라이트/다크를 따라감
+- **뉴스 브리핑** — Muse AI가 API로 등록한 국내·해외 뉴스를 카드로 표시
 - **화면 전환** — 로봇이 안내하는 동안 다음 화면을 미리 받고, 건너뛰면 바로 이동
 - **포트폴리오 안내원** — 공개 글을 바탕으로 답하는 챗봇. Gemini 무료 등급을 쓰고, 실패하면 로컬 Ollama로 넘김
 - **한국어 / English** — UI 크롬만 번역. 글·댓글·메뉴 본문은 작성한 언어 그대로
@@ -71,6 +90,7 @@ AI로 일하는 방식, 회사 프로젝트에서 쌓인 역할, Steam에서 보
 Visitor  ──►  랜딩 · 공개 글 · 게임 라이브러리 · 안내원 · 댓글(비회원 허용 화면)
 Member   ──►  Google ──►  게시판 글·댓글 · 이미지 업로드
 Owner    ──►  Google ──►  PromptKit · CareerLog · Steam · 게시판 · 메뉴 · 접속 이력
+Muse AI  ──►  API 키 ──►  뉴스 게시판 글 등록만
 ```
 
 ---
@@ -102,12 +122,13 @@ npm run dev
 1. Supabase SQL Editor에 [`supabase/schema.sql`](./supabase/schema.sql)을 적용합니다. 이미 있는 DB는 `supabase/patch-*.sql`을 순서대로 재실행합니다.
 2. API **Exposed schemas**에 `devdeck`을 추가합니다.
 3. Auth Redirect URL에 로컬과 프로덕션을 둘 다 넣습니다. Site URL을 localhost로 두면 배포 로그인이 로컬로 떨어집니다.
-4. Vercel에 `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`을 넣습니다. 뉴스 자동 등록을 쓰려면 `NEWS_INGEST_API_KEY`도 넣고, 기존 DB에는 `supabase/patch-news-board.sql`을 실행합니다.
+4. Vercel에 `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`을 넣습니다. 뉴스 자동 등록을 쓰려면 `NEWS_INGEST_API_KEY`(32자 이상)도 넣고, 기존 DB에는 `supabase/patch-news-board.sql`을 실행합니다.
 
 ```bash
 npm run lint
 npm run build
 node scripts/check-office-layout.mjs   # 3D 사무실 배치 점검
+node scripts/check-news-briefing.mjs   # 뉴스 카드 형식 점검
 ```
 
 ---
@@ -121,7 +142,7 @@ node scripts/check-office-layout.mjs   # 3D 사무실 배치 점검
 | [01 PRD](./docs/01-prd.md) | 범위와 페르소나 |
 | [02 Architecture](./docs/02-architecture.md) | 런타임과 데이터 흐름 |
 | [03 Database](./docs/03-database.md) | 테이블, RLS |
-| [04 API](./docs/04-api.md) | Steam 프록시, Server Actions |
+| [04 API](./docs/04-api.md) | Steam 프록시, 뉴스 등록 API, Server Actions |
 | [05 UI](./docs/05-ui.md) | 라우트와 화면 |
 | [06 Implementation](./docs/06-implementation.md) | 구현 단계 |
 | [07 Uploads](./docs/07-uploads.md) | 에디터 이미지 · Uppy |
