@@ -50,6 +50,7 @@ function fallbackColumns(t: (key: string) => string, owner: boolean) {
       title: t("mega.community.label"),
       links: [
         { href: "/b/notice", label: t("mega.community.notice") },
+        { href: "/b/news", label: t("mega.community.news") },
         { href: "/b/free", label: t("mega.community.free") },
       ],
     },

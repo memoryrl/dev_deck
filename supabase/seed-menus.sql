@@ -15,6 +15,7 @@ DECLARE
   id_cl UUID;
   id_st UUID;
   id_notice UUID;
+  id_news UUID;
   id_free UUID;
 BEGIN
   SELECT COUNT(*) INTO menu_count FROM devdeck.menus;
@@ -26,11 +27,13 @@ BEGIN
   INSERT INTO devdeck.boards (slug, name, description, kind, view_role, write_role, is_active, sort_order)
   VALUES
     ('notice', '공지사항', '사이트 운영 공지', 'generic', 'visitor', 'owner', true, 40),
+    ('news', '뉴스', 'DevDeck 소식과 외부에서 등록한 뉴스', 'generic', 'visitor', 'owner', true, 35),
     ('free', '자유게시판', '자유롭게 이야기를 남기는 공간', 'generic', 'visitor', 'member', true, 50)
   ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name
   RETURNING id INTO id_notice;
 
   SELECT id INTO id_notice FROM devdeck.boards WHERE slug = 'notice';
+  SELECT id INTO id_news FROM devdeck.boards WHERE slug = 'news';
   SELECT id INTO id_free FROM devdeck.boards WHERE slug = 'free';
 
   INSERT INTO devdeck.menus (label, label_key, href, location, view_role, is_active, sort_order)
@@ -67,6 +70,7 @@ BEGIN
 
   INSERT INTO devdeck.menus (parent_id, board_id, label, label_key, href, location, view_role, is_active, sort_order) VALUES
     (id_community, id_notice, '공지사항', 'mega.community.notice', NULL, 'header', 'visitor', true, 0),
+    (id_community, id_news, '뉴스', 'mega.community.news', NULL, 'header', 'visitor', true, 5),
     (id_community, id_free, '자유게시판', 'mega.community.free', NULL, 'header', 'visitor', true, 10);
 
   INSERT INTO devdeck.menus (label, label_key, href, location, view_role, is_active, sort_order)
@@ -112,6 +116,7 @@ BEGIN
 
   INSERT INTO devdeck.menus (parent_id, board_id, label, label_key, href, location, view_role, is_active, sort_order) VALUES
     (id_community_footer, id_notice, '공지사항', 'mega.community.notice', NULL, 'footer', 'visitor', true, 0),
+    (id_community_footer, id_news, '뉴스', 'mega.community.news', NULL, 'footer', 'visitor', true, 5),
     (id_community_footer, id_free, '자유게시판', 'mega.community.free', NULL, 'footer', 'visitor', true, 10);
 
   -- Admin sidebar (1depth groups / 2depth links)

@@ -1,7 +1,7 @@
 import { ACCESS_ROLES, roleAtLeast, type AccessRole } from "@/lib/access"
 import type { Board, BoardKind } from "@/types/board"
 
-const MEMBER_COMMENT_SLUGS = new Set(["notice", "free"])
+const MEMBER_COMMENT_SLUGS = new Set(["notice", "free", "news"])
 
 export function commentRoleFor(
   board: Pick<Board, "slug"> & { comment_role?: AccessRole | null }

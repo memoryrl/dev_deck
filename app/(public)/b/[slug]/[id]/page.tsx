@@ -7,6 +7,7 @@ import { PostPager } from "@/components/board/post-pager"
 import { PublicPostForm } from "@/components/board/public-post-form"
 import { NoticePopupToggle } from "@/components/board/notice-popup-toggle"
 import { NOTICE_BOARD_SLUG } from "@/lib/boards/community"
+import { isNewsBoard } from "@/lib/boards/slugs"
 import { ArticleComments } from "@/components/comments/article-comments"
 import { CommentSectionSkeleton, PagerSkeleton } from "@/components/layout/skeletons"
 import { PageTitleBanner } from "@/components/layout/page-title-banner"
@@ -52,7 +53,9 @@ export default async function PublicBoardPostPage(
   if (!roleAtLeast(role, board.view_role)) return <AccessDeniedPage role={role} />
 
   const canWrite =
-    roleAtLeast(role, board.write_role) && (isOwner || post.user_id === userId)
+    roleAtLeast(role, board.write_role) &&
+    (isOwner || post.user_id === userId) &&
+    (!isNewsBoard(board) || isOwner)
   const listHref = boardPath(board.slug)
   // 공유 링크는 글을 쓴 사람과 관리자만 만들 수 있다.
   const canShare = Boolean(userId) && (isOwner || post.user_id === userId)

@@ -5,6 +5,7 @@ import { useState } from "react"
 import { deleteBoard, upsertBoard } from "@/app/(dashboard)/site/actions"
 import { ACCESS_ROLES, roleLabel } from "@/lib/access"
 import { isSystemBoard, kindLabel } from "@/lib/boards/kind"
+import { isNewsBoard } from "@/lib/boards/slugs"
 import { Button } from "@/components/ui/button"
 import { showConfirm } from "@/lib/ui/layer-dialog"
 import { CustomSelect } from "@/components/ui/custom-select"
@@ -19,6 +20,8 @@ export function BoardForm({ board }: { board?: Board }) {
   const [active, setActive] = useState(board?.is_active ?? true)
   const [error, setError] = useState<string | null>(null)
   const system = board ? isSystemBoard(board) : false
+  const lockedNews = board ? isNewsBoard(board) : false
+  const slugLocked = system || lockedNews
 
   async function onSubmit(formData: FormData) {
     if (board) formData.set("id", board.id)
@@ -57,11 +60,16 @@ export function BoardForm({ board }: { board?: Board }) {
             required
             defaultValue={board?.slug}
             placeholder="notice"
-            readOnly={system}
+            readOnly={slugLocked}
           />
           {system && board ? (
             <p className="mt-1 text-xs text-muted-foreground">
               {kindLabel(board.kind)} 시스템 게시판 슬러그는 바꿀 수 없습니다.
+            </p>
+          ) : null}
+          {lockedNews ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              뉴스 게시판 슬러그와 쓰기 권한은 바꿀 수 없습니다. 관리자만 등록합니다.
             </p>
           ) : null}
         </div>
@@ -86,10 +94,10 @@ export function BoardForm({ board }: { board?: Board }) {
             id="write_role"
             name="write_role"
             defaultValue={board?.write_role ?? "owner"}
-            disabled={system}
+            disabled={slugLocked}
             options={[
               { value: "owner", label: roleLabel("owner") },
-              ...(!system ? [{ value: "member", label: roleLabel("member") }] : []),
+              ...(!slugLocked ? [{ value: "member", label: roleLabel("member") }] : []),
             ]}
           />
         </div>
@@ -114,7 +122,7 @@ export function BoardForm({ board }: { board?: Board }) {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <div className="flex gap-2">
         <Button type="submit">{board ? "저장" : "게시판 추가"}</Button>
-        {board && !system ? (
+        {board && !system && !lockedNews ? (
           <Button type="button" variant="destructive" onClick={onDelete}>
             삭제
           </Button>

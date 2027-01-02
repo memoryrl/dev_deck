@@ -223,9 +223,10 @@
     },
     "community": {
       "label": "Community",
-      "body": "Share updates and leave a note on the notice board or free board.",
+      "body": "Share updates on notices, news, and the free board.",
       "cta": "View boards",
       "notice": "Notices",
+      "news": "News",
       "free": "Free board",
       "manage": "Manage boards"
     }

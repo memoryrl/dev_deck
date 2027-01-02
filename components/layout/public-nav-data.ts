@@ -107,6 +107,7 @@ export const publicMenus: {
         titleKey: "mega.browse",
         links: [
           { href: "/b/notice", labelKey: "mega.community.notice" },
+          { href: "/b/news", labelKey: "mega.community.news" },
           { href: "/b/free", labelKey: "mega.community.free" },
         ],
       },

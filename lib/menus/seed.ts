@@ -67,6 +67,7 @@ const DEFAULT_MENU_SEEDS: MenuSeed[] = [
     sort_order: 30,
     children: [
       { label: "공지사항", labelKey: "mega.community.notice", href: "/b/notice", view_role: "visitor", sort_order: 0 },
+      { label: "뉴스", labelKey: "mega.community.news", href: "/b/news", view_role: "visitor", sort_order: 5 },
       { label: "자유게시판", labelKey: "mega.community.free", href: "/b/free", view_role: "visitor", sort_order: 10 },
     ],
   },
@@ -132,6 +133,7 @@ const DEFAULT_MENU_SEEDS: MenuSeed[] = [
     sort_order: 40,
     children: [
       { label: "공지사항", labelKey: "mega.community.notice", href: "/b/notice", view_role: "visitor", sort_order: 0 },
+      { label: "뉴스", labelKey: "mega.community.news", href: "/b/news", view_role: "visitor", sort_order: 5 },
       { label: "자유게시판", labelKey: "mega.community.free", href: "/b/free", view_role: "visitor", sort_order: 10 },
     ],
   },

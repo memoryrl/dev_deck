@@ -169,8 +169,8 @@ Steam 게임 마스터 테이블은 없다. `app_id`는 Steam AppID를 그대로
 | description | TEXT | | |
 | kind | TEXT | `generic` / `prompts` / `career` / `steam` | 시스템 kind는 행 1개 |
 | view_role | TEXT | `visitor` / `member` / `owner` | 읽기 최소 권한 |
-| write_role | TEXT | `member` / `owner` | 글쓰기 최소 권한. 시스템은 owner 고정. 공지 `owner`, 자유게시판 `member` |
-| comment_role | TEXT | `visitor` / `member` / `owner` | 댓글 최소 권한. 기본 `visitor`. 공지·자유게시판은 `member` |
+| write_role | TEXT | `member` / `owner` | 글쓰기 최소 권한. 시스템은 owner 고정. 공지·뉴스 `owner`, 자유게시판 `member` |
+| comment_role | TEXT | `visitor` / `member` / `owner` | 댓글 최소 권한. 기본 `visitor`. 공지·뉴스·자유게시판은 `member` |
 | is_active | BOOLEAN | DEFAULT true | |
 | sort_order | INT | DEFAULT 0 | |
 | created_at / updated_at | timestamptz | | |
@@ -184,6 +184,7 @@ Steam 게임 마스터 테이블은 없다. `app_id`는 Steam AppID를 그대로
 | user_id | UUID | FK → profiles CASCADE | 작성자 |
 | title / excerpt / content | TEXT | title·content NOT NULL | CKEditor HTML |
 | is_published | BOOLEAN | DEFAULT false | 공개 글 |
+| ingest_key | TEXT | 게시판별 유니크(값 있을 때) | 외부 뉴스 등록 API 멱등 키. 같은 키는 글을 다시 만들지 않는다 |
 
 ### 2.8 `menus`
 
@@ -203,7 +204,7 @@ Steam 게임 마스터 테이블은 없다. `app_id`는 Steam AppID를 그대로
 | is_active | BOOLEAN | DEFAULT true | |
 | sort_order | INT | DEFAULT 0 | |
 
-기존 DB는 `supabase/patch-boards-menus.sql`을 SQL Editor에서 실행한다. `kind` 컬럼과 시스템 게시판 시드가 포함된다. 관리자 메뉴 위치·시드는 `supabase/patch-admin-menus.sql`.
+기존 DB는 `supabase/patch-boards-menus.sql`을 SQL Editor에서 실행한다. `kind` 컬럼과 시스템 게시판 시드가 포함된다. 관리자 메뉴 위치·시드는 `supabase/patch-admin-menus.sql`. 뉴스 게시판·메뉴·쓰기 잠금은 `supabase/patch-news-board.sql`.
 
 ### 2.9 `comments`
 
@@ -431,7 +432,7 @@ ON auth.users INSERT
 | 대상 | SELECT | 쓰기 |
 | --- | --- | --- |
 | boards | owner 또는 (활성 + view_role 충족) | owner |
-| board_posts | owner / 작성자 / (공개 + 게시판 읽기 권한) | owner는 모든 글. 그 외는 작성자 + write_role 충족 |
+| board_posts | owner / 작성자 / (공개 + 게시판 읽기 권한) | owner는 모든 글. 그 외는 작성자 + write_role 충족. 뉴스(`news`)는 owner만 INSERT/UPDATE/DELETE |
 | menus | owner 또는 (활성 + view_role 충족) | owner |
 
 ### 5.6 `supabase_health_checks`

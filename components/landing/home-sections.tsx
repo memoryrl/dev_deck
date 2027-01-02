@@ -236,6 +236,7 @@ export async function HomeSections({ data }: { data: HomeLandingData }) {
             <span className="font-semibold">{t("mega.community.label")}</span>
             {[
               { href: "/b/notice", label: t("mega.community.notice") },
+              { href: "/b/news", label: t("mega.community.news") },
               { href: "/b/free", label: t("mega.community.free") },
             ].map((link) => (
               <Link key={link.href} href={link.href} className="inline-flex min-h-11 items-center gap-1.5 text-muted-foreground hover:text-foreground">

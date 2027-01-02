@@ -331,6 +331,26 @@ VALUES
   ('steam', 'Steam 리뷰', 'Steam Tracker 공개 리뷰', 'steam', 'visitor', 'owner', true, 30)
 ON CONFLICT (slug) DO NOTHING;
 
+INSERT INTO devdeck.boards (slug, name, description, kind, view_role, write_role, comment_role, is_active, sort_order)
+VALUES
+  ('news', '뉴스', 'DevDeck 소식과 외부에서 등록한 뉴스', 'generic', 'visitor', 'owner', 'member', true, 35)
+ON CONFLICT (slug) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION devdeck.is_news_board(p_board_id UUID)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = devdeck
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM devdeck.boards b
+    WHERE b.id = p_board_id AND b.slug = 'news'
+  );
+$$;
+
+REVOKE ALL ON FUNCTION devdeck.is_news_board(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION devdeck.is_news_board(UUID) TO anon, authenticated, service_role;
+
 CREATE TABLE IF NOT EXISTS devdeck.board_posts (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   board_id UUID NOT NULL REFERENCES devdeck.boards(id) ON DELETE CASCADE,
@@ -340,8 +360,12 @@ CREATE TABLE IF NOT EXISTS devdeck.board_posts (
   content TEXT NOT NULL,
   is_published BOOLEAN NOT NULL DEFAULT false,
   is_popup BOOLEAN NOT NULL DEFAULT false,
+  ingest_key TEXT,
   created_at TIMESTAMPTZ DEFAULT now(),
-  updated_at TIMESTAMPTZ DEFAULT now()
+  updated_at TIMESTAMPTZ DEFAULT now(),
+  CONSTRAINT board_posts_ingest_key_format CHECK (
+    ingest_key IS NULL OR ingest_key ~ '^[a-zA-Z0-9._:-]{1,80}$'
+  )
 );
 
 CREATE TABLE IF NOT EXISTS devdeck.menus (
@@ -367,12 +391,48 @@ CREATE INDEX IF NOT EXISTS boards_active_idx ON devdeck.boards (is_active, sort_
 CREATE INDEX IF NOT EXISTS board_posts_board_idx ON devdeck.board_posts (board_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS board_posts_published_idx ON devdeck.board_posts (board_id) WHERE is_published = true;
 CREATE UNIQUE INDEX IF NOT EXISTS board_posts_popup_uidx ON devdeck.board_posts ((true)) WHERE is_popup = true;
+CREATE UNIQUE INDEX IF NOT EXISTS board_posts_ingest_key_uidx
+  ON devdeck.board_posts (board_id, ingest_key)
+  WHERE ingest_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS menus_location_idx ON devdeck.menus (location, parent_id, sort_order);
 CREATE INDEX IF NOT EXISTS menus_board_idx ON devdeck.menus (board_id);
 
 DROP TRIGGER IF EXISTS set_updated_at ON devdeck.boards;
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON devdeck.boards
   FOR EACH ROW EXECUTE FUNCTION devdeck.set_updated_at();
+
+CREATE OR REPLACE FUNCTION devdeck.protect_news_board()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = devdeck
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.slug = 'news' THEN
+      RAISE EXCEPTION 'news board cannot be deleted';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF OLD.slug = 'news' THEN
+    NEW.slug := 'news';
+    NEW.kind := 'generic';
+    NEW.write_role := 'owner';
+    NEW.view_role := COALESCE(NEW.view_role, 'visitor');
+  END IF;
+
+  IF NEW.slug = 'news' AND OLD.slug IS DISTINCT FROM 'news' THEN
+    RAISE EXCEPTION 'slug news is reserved';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS protect_news_board ON devdeck.boards;
+CREATE TRIGGER protect_news_board
+  BEFORE UPDATE OR DELETE ON devdeck.boards
+  FOR EACH ROW EXECUTE FUNCTION devdeck.protect_news_board();
 
 DROP TRIGGER IF EXISTS set_updated_at ON devdeck.board_posts;
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON devdeck.board_posts
@@ -421,11 +481,14 @@ CREATE POLICY board_posts_insert ON devdeck.board_posts
     user_id = auth.uid()
     AND (
       devdeck.is_owner()
-      OR EXISTS (
-        SELECT 1 FROM devdeck.boards b
-        WHERE b.id = board_id
-          AND b.is_active
-          AND devdeck.role_at_least(b.write_role)
+      OR (
+        NOT devdeck.is_news_board(board_id)
+        AND EXISTS (
+          SELECT 1 FROM devdeck.boards b
+          WHERE b.id = board_id
+            AND b.is_active
+            AND devdeck.role_at_least(b.write_role)
+        )
       )
     )
   );
@@ -437,6 +500,20 @@ CREATE POLICY board_posts_update ON devdeck.board_posts
     devdeck.is_owner()
     OR (
       user_id = auth.uid()
+      AND NOT devdeck.is_news_board(board_id)
+      AND EXISTS (
+        SELECT 1 FROM devdeck.boards b
+        WHERE b.id = board_id
+          AND b.is_active
+          AND devdeck.role_at_least(b.write_role)
+      )
+    )
+  )
+  WITH CHECK (
+    devdeck.is_owner()
+    OR (
+      user_id = auth.uid()
+      AND NOT devdeck.is_news_board(board_id)
       AND EXISTS (
         SELECT 1 FROM devdeck.boards b
         WHERE b.id = board_id
@@ -453,6 +530,7 @@ CREATE POLICY board_posts_delete ON devdeck.board_posts
     devdeck.is_owner()
     OR (
       user_id = auth.uid()
+      AND NOT devdeck.is_news_board(board_id)
       AND EXISTS (
         SELECT 1 FROM devdeck.boards b
         WHERE b.id = board_id

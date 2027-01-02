@@ -14,6 +14,7 @@ import { getBoardBySlug, listBoardPostsPage } from "@/lib/boards/public"
 import { CareerForm } from "@/app/(dashboard)/career/career-form"
 import { PromptForm } from "@/app/(dashboard)/promptkit/prompt-form"
 import { canComposeOnPublicList, isSystemBoard, systemPublicHref } from "@/lib/boards/system"
+import { isNewsBoard } from "@/lib/boards/slugs"
 import { listCareerPostsPage } from "@/lib/career/public"
 import { parseListPage, parseSearchQuery, type PagedResult } from "@/lib/pagination"
 import { listPromptsPage, withPromptThumbnails } from "@/lib/prompts/public"
@@ -48,7 +49,10 @@ export default async function PublicBoardPage(
   const page = parseListPage(searchParams?.page)
   const q = parseSearchQuery(searchParams?.q)
   const system = isSystemBoard(board)
-  const canWrite = roleAtLeast(role, board.write_role) && canComposeOnPublicList(board)
+  const canWrite =
+    roleAtLeast(role, board.write_role) &&
+    canComposeOnPublicList(board) &&
+    (!isNewsBoard(board) || role === "owner")
 
   return (
     <PublicContainer>

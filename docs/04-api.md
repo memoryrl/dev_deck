@@ -127,6 +127,29 @@ mt_dashboard·외부 모니터링용. 인증 없음. `Cache-Control: no-store`.
 
 Vercel Cron. `Authorization: Bearer CRON_SECRET`. Auth·DB ping 후 `devdeck.supabase_health_checks`에 저장.
 
+### 1.3.1 `POST /api/news`
+
+외부 Muse AI가 뉴스 게시판(`/b/news`)에 글을 **등록만** 한다. 수정·삭제 메서드는 `405`.
+
+**인증:** `Authorization: Bearer NEWS_INGEST_API_KEY` (32자 이상). 키가 없으면 `503`. 쿠키 세션은 받지 않는다.
+
+**본문 JSON:**
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| title | 예 | 최대 200자. HTML은 텍스트만 남긴다 |
+| content | 예 | HTML 또는 Markdown. 최대 80,000자. 저장 전 `sanitizeRichHtml` |
+| excerpt | 아니오 | 최대 400자. 없으면 본문에서 자른다 |
+| ingest_key | 아니오 | `^[a-zA-Z0-9._:-]{1,80}$`. 같은 키로 다시 오면 기존 글을 그대로 돌려주고 덮어쓰지 않는다 |
+
+`Idempotency-Key` 헤더도 `ingest_key`와 같이 쓴다. 본문 키가 있으면 본문이 우선이다.
+
+**성공:** 새 글 `201`, 같은 키의 기존 글 `200`. `{ id, href, created }`.
+
+**실패:** `400` 검증, `401` 인증, `413` 본문 초과, `415` JSON 아님, `429` 한도, `503` 설정/게시판 없음.
+
+한도: 인증 실패 IP당 15분 20회, 성공 IP당 1시간 30회, 전체 1시간 60회.
+
 ### 1.4 관리자 헬스체크
 
 세션 + Owner만.
@@ -193,13 +216,13 @@ type AiRunResponse = {
 
 | Action | 입력 | 검증 |
 | --- | --- | --- |
-| `upsertBoard` | name, slug, view_role, write_role, comment_role, … | owner. slug 형식. 시스템 게시판은 slug/write_role 고정 |
-| `deleteBoard` | id | owner. 시스템 kind는 거부. 범용 글 CASCADE |
+| `upsertBoard` | name, slug, view_role, write_role, comment_role, … | owner. slug 형식. 시스템 게시판은 slug/write_role 고정. 뉴스 게시판은 slug/write_role 고정 |
+| `deleteBoard` | id | owner. 시스템 kind와 뉴스 게시판은 거부. 범용 글 CASCADE |
 | `ensureSystemBoards` | — | owner 페이지에서 prompts/career/steam 시드 |
 | `upsertMenu` | label, location, parent_id?, board_id?, href?, view_role | owner |
 | `deleteMenu` | id | owner. 하위 CASCADE |
 | `upsertBoardPost` / `deleteBoardPost` | 대시보드 글 | owner |
-| `savePublicPost` / `removePublicPost` | 공개 게시판 글쓰기 | write_role 충족 회원/관리자. 관리자는 모든 글 수정·삭제 |
+| `savePublicPost` / `removePublicPost` | 공개 게시판 글쓰기 | write_role 충족 회원/관리자. 관리자는 모든 글 수정·삭제. 뉴스는 관리자만. 본문은 sanitize |
 | `generateBoardTemplate` | board_id, template_id | `canWriteBoard`와 같은 검사. 캐시(`ai_board_templates`)가 있으면 AI를 부르지 않음. 없으면 사용자당 10분 10회, 결과는 sanitize 후 저장 |
 | `createComment` | target_type, target_id, body(CKEditor HTML), author_name?, parent_id? | 프롬프트·커리어·Steam은 비회원 가능. 게시판은 `comment_role` 충족. IP·지역 서버 기록. 텍스트 2000자. 욕설 트리거 치환 |
 | `hideComment` / `deleteComment` | id | owner |
