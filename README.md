@@ -102,7 +102,7 @@ npm run dev
 1. Supabase SQL Editor에 [`supabase/schema.sql`](./supabase/schema.sql)을 적용합니다. 이미 있는 DB는 `supabase/patch-*.sql`을 순서대로 재실행합니다.
 2. API **Exposed schemas**에 `devdeck`을 추가합니다.
 3. Auth Redirect URL에 로컬과 프로덕션을 둘 다 넣습니다. Site URL을 localhost로 두면 배포 로그인이 로컬로 떨어집니다.
-4. Vercel에 `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`을 넣습니다.
+4. Vercel에 `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`을 넣습니다. 뉴스 자동 등록을 쓰려면 `NEWS_INGEST_API_KEY`도 넣고, 기존 DB에는 `supabase/patch-news-board.sql`을 실행합니다.
 
 ```bash
 npm run lint

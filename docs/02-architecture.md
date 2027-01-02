@@ -196,6 +196,7 @@ NEXT_PUBLIC_SUPABASE_URL=https://tcmtqfpkyojqypbfnpgb.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=      # Dashboard에서 복사. 커밋 금지
 SUPABASE_SERVICE_ROLE_KEY=          # 마이그레이션 + keep-alive 로그 저장. 커밋 금지
 CRON_SECRET=                        # Vercel Cron Authorization. 커밋 금지
+NEWS_INGEST_API_KEY=                # Muse AI 뉴스 등록. 32자 이상. 커밋 금지
 
 STEAM_API_KEY=
 STEAM_ID=                           # SteamID64, 17자리
@@ -220,7 +221,8 @@ ANTHROPIC_API_KEY=
 | Route Handler `/api/steam/*` | 세션 확인 후 env 키로 서버 fetch |
 | Route Handler `/api/health` | 공개. Cron 로그 또는 `?live=1` ping |
 | Route Handler `/api/cron/keep-alive` | `CRON_SECRET`. service_role로 로그만 insert |
-| service_role | `schema.sql` 적용, keep-alive 로그 저장. 브라우저·일반 CRUD 경로에 넣지 않음 |
+| Route Handler `POST /api/news` | `NEWS_INGEST_API_KEY`. 뉴스 게시판에만 등록. 수정·삭제 없음. service_role은 인증 뒤에만 |
+| service_role | `schema.sql` 적용, keep-alive 로그 저장, 뉴스 등록 API. 브라우저·일반 CRUD 경로에 넣지 않음 |
 
 원본 초안의 `profiles.steam_api_key`는 제거한다. 키가 Postgres와 클라이언트 번들에 남을 위험이 크기 때문이다.
 

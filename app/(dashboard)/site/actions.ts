@@ -6,7 +6,8 @@ import { requireOwner } from "@/lib/auth/owner"
 import { ACCESS_ROLES, type AccessRole } from "@/lib/access"
 import { isSystemBoard, isSystemBoardKind, RESERVED_BOARD_SLUGS } from "@/lib/boards/kind"
 import { NOTICE_BOARD_SLUG, setExclusiveNoticePopup } from "@/lib/boards/community"
-import { isBlankContent } from "@/lib/content"
+import { isNewsBoard, NEWS_BOARD_SLUG } from "@/lib/boards/slugs"
+import { isBlankContent, sanitizeRichHtml } from "@/lib/content"
 import { createClient } from "@/lib/supabase/server"
 import type { Board } from "@/types/board"
 import type { MenuLocation } from "@/types/menu"
@@ -53,6 +54,15 @@ export async function upsertBoard(formData: FormData) {
   if (!existing && reserved.includes(slug)) {
     return { ok: false as const, error: "이 슬러그는 시스템 게시판용입니다." }
   }
+  if (!existing && slug === NEWS_BOARD_SLUG) {
+    return { ok: false as const, error: "뉴스 게시판 슬러그는 예약되어 있습니다." }
+  }
+  if (existing && isNewsBoard(existing) && slug !== NEWS_BOARD_SLUG) {
+    return { ok: false as const, error: "뉴스 게시판 슬러그는 바꿀 수 없습니다." }
+  }
+  if (existing && !isNewsBoard(existing) && slug === NEWS_BOARD_SLUG) {
+    return { ok: false as const, error: "뉴스 게시판 슬러그는 예약되어 있습니다." }
+  }
 
   const writeRole = String(formData.get("write_role") ?? "owner")
   if (writeRole !== "member" && writeRole !== "owner") {
@@ -62,11 +72,11 @@ export async function upsertBoard(formData: FormData) {
   const commentRole = parseRole(String(formData.get("comment_role") ?? "visitor"), "visitor")
 
   const payload = {
-    slug: existing && isSystemBoard(existing) ? existing.slug : slug,
+    slug: existing && (isSystemBoard(existing) || isNewsBoard(existing)) ? existing.slug : slug,
     name,
     description: String(formData.get("description") ?? "").trim() || null,
     view_role: parseRole(String(formData.get("view_role") ?? "visitor"), "visitor"),
-    write_role: existing && isSystemBoard(existing) ? "owner" : writeRole,
+    write_role: existing && (isSystemBoard(existing) || isNewsBoard(existing)) ? "owner" : writeRole,
     comment_role: commentRole,
     is_active: formData.get("is_active") === "on",
     sort_order: Number(formData.get("sort_order") ?? 0) || 0,
@@ -94,9 +104,12 @@ export async function upsertBoard(formData: FormData) {
 export async function deleteBoard(id: string) {
   await requireOwner()
   const supabase = await createClient()
-  const { data } = await supabase.from("boards").select("kind").eq("id", id).maybeSingle()
+  const { data } = await supabase.from("boards").select("kind, slug").eq("id", id).maybeSingle()
   if (data && isSystemBoardKind(data.kind)) {
     return { ok: false as const, error: "시스템 게시판은 삭제할 수 없습니다." }
+  }
+  if (data && isNewsBoard(data)) {
+    return { ok: false as const, error: "뉴스 게시판은 삭제할 수 없습니다." }
   }
   const { error } = await supabase.from("boards").delete().eq("id", id)
   if (error) return { ok: false as const, error: error.message }
@@ -187,7 +200,7 @@ export async function upsertBoardPost(formData: FormData) {
   const id = String(formData.get("id") ?? "")
   const boardId = String(formData.get("board_id") ?? "")
   const title = String(formData.get("title") ?? "").trim()
-  const content = String(formData.get("content") ?? "").trim()
+  const content = sanitizeRichHtml(String(formData.get("content") ?? "")).trim()
   if (!boardId) return { ok: false as const, error: "게시판이 필요합니다." }
   if (!title || isBlankContent(content)) return { ok: false as const, error: "제목과 본문은 필수입니다." }
 

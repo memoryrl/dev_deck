@@ -40,6 +40,8 @@ const SCREEN_ROUTES: { pattern: RegExp; label: string }[] = [
   { pattern: /^\/b\/skills\/?$/, label: "스킬" },
   { pattern: /^\/b\/notice\/[^/]+\/?$/, label: "공지 상세" },
   { pattern: /^\/b\/notice\/?$/, label: "공지사항" },
+  { pattern: /^\/b\/news\/[^/]+\/?$/, label: "뉴스 상세" },
+  { pattern: /^\/b\/news\/?$/, label: "뉴스" },
   { pattern: /^\/b\/free\/[^/]+\/?$/, label: "자유게시판 글" },
   { pattern: /^\/b\/free\/?$/, label: "자유게시판" },
   { pattern: /^\/b\/[^/]+\/[^/]+\/?$/, label: "게시글 상세" },

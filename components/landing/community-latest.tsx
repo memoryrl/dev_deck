@@ -7,6 +7,7 @@ import type { CommunityLatestPost } from "@/lib/boards/community"
 
 function boardTag(post: CommunityLatestPost, t: (key: string) => string) {
   if (post.boardSlug === "notice") return t("mega.community.notice")
+  if (post.boardSlug === "news") return t("mega.community.news")
   if (post.boardSlug === "free") return t("mega.community.free")
   const key = PUBLIC_MENU_LABEL_KEYS[post.boardName]
   return key ? t(key) : post.boardName

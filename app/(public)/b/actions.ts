@@ -7,8 +7,10 @@ import { getStoredBoardTemplate, storeBoardTemplate } from "@/lib/boards/ai-temp
 import { findBoardTemplate } from "@/lib/boards/ai-templates"
 import { getBoardById } from "@/lib/boards/public"
 import { isSystemBoard } from "@/lib/boards/system"
-import { isBlankContent, sanitizeRichHtml } from "@/lib/content"
+import { isBlankContent, plainTextFromContent, sanitizeRichHtml } from "@/lib/content"
 import { NOTICE_BOARD_SLUG, setExclusiveNoticePopup } from "@/lib/boards/community"
+import { isNewsBoard } from "@/lib/boards/slugs"
+import { NEWS_CONTENT_MAX, NEWS_EXCERPT_MAX, NEWS_TITLE_MAX } from "@/lib/news/limits"
 import { chatWithOllama } from "@/lib/ollama/client"
 import { createClient, ensureProfile } from "@/lib/supabase/server"
 import { checkRateLimitPersistent } from "@/lib/uploads/rate-limit"
@@ -23,6 +25,9 @@ async function canWriteBoard(boardId: string) {
   }
   if (!roleAtLeast(accessRoleOf(user), board.write_role)) {
     return { ok: false as const, error: "이 게시판에 글을 쓸 권한이 없습니다.", user }
+  }
+  if (isNewsBoard(board) && accessRoleOf(user) !== "owner") {
+    return { ok: false as const, error: "뉴스 게시판은 관리자만 등록할 수 있습니다.", user }
   }
   return { ok: true as const, user, board }
 }
@@ -64,16 +69,25 @@ export async function savePublicPost(formData: FormData) {
   const allowed = await canWriteBoard(boardId)
   if (!allowed.ok || !allowed.user) return { ok: false as const, error: allowed.error }
 
-  const title = String(formData.get("title") ?? "").trim()
-  const content = String(formData.get("content") ?? "").trim()
+  const news = isNewsBoard(allowed.board)
+  const title = plainTextFromContent(String(formData.get("title") ?? "")).trim()
+  const rawContent = String(formData.get("content") ?? "").trim()
+  const content = sanitizeRichHtml(rawContent).trim()
   if (!title || isBlankContent(content)) return { ok: false as const, error: "제목과 본문은 필수입니다." }
+  if (news && (title.length > NEWS_TITLE_MAX || content.length > NEWS_CONTENT_MAX)) {
+    return { ok: false as const, error: "제목 또는 본문이 너무 깁니다." }
+  }
+
+  const excerptRaw = String(formData.get("excerpt") ?? "").trim()
+  const excerpt = excerptRaw
+    ? plainTextFromContent(excerptRaw).slice(0, news ? NEWS_EXCERPT_MAX : 500) || null
+    : null
 
   const id = String(formData.get("id") ?? "")
   const supabase = await createClient()
   const fields = {
-    board_id: boardId,
     title,
-    excerpt: String(formData.get("excerpt") ?? "").trim() || null,
+    excerpt,
     content,
     is_published: formData.get("is_published") === "on",
   }
@@ -81,13 +95,28 @@ export async function savePublicPost(formData: FormData) {
   let error
   let savedId = id
   if (id) {
-    let query = supabase.from("board_posts").update(fields).eq("id", id)
+    const { data: existing } = await supabase
+      .from("board_posts")
+      .select("id, board_id, user_id")
+      .eq("id", id)
+      .maybeSingle()
+    if (!existing || existing.board_id !== boardId) {
+      return { ok: false as const, error: "글을 찾을 수 없습니다." }
+    }
+    if (news && accessRoleOf(allowed.user) !== "owner") {
+      return { ok: false as const, error: "뉴스 글은 관리자만 수정할 수 있습니다." }
+    }
+    let query = supabase.from("board_posts").update(fields).eq("id", id).eq("board_id", boardId)
     if (accessRoleOf(allowed.user) !== "owner") {
       query = query.eq("user_id", allowed.user.id)
     }
     ;({ error } = await query)
   } else {
-    const inserted = await supabase.from("board_posts").insert({ ...fields, user_id: allowed.user.id }).select("id").maybeSingle()
+    const inserted = await supabase
+      .from("board_posts")
+      .insert({ ...fields, board_id: boardId, user_id: allowed.user.id })
+      .select("id")
+      .maybeSingle()
     error = inserted.error
     savedId = inserted.data?.id ?? ""
   }
@@ -114,8 +143,11 @@ export async function savePublicPost(formData: FormData) {
 export async function removePublicPost(id: string, boardId: string) {
   const allowed = await canWriteBoard(boardId)
   if (!allowed.ok || !allowed.user) return { ok: false as const, error: allowed.error }
+  if (isNewsBoard(allowed.board) && accessRoleOf(allowed.user) !== "owner") {
+    return { ok: false as const, error: "뉴스 글은 관리자만 삭제할 수 있습니다." }
+  }
   const supabase = await createClient()
-  let query = supabase.from("board_posts").delete().eq("id", id)
+  let query = supabase.from("board_posts").delete().eq("id", id).eq("board_id", boardId)
   if (accessRoleOf(allowed.user) !== "owner") {
     query = query.eq("user_id", allowed.user.id)
   }

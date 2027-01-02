@@ -26,6 +26,7 @@ export const PUBLIC_MENU_LABEL_KEYS: Record<string, string> = {
   "리뷰 관리": "mega.games.manage",
   "커뮤니티": "mega.community.label",
   "공지사항": "mega.community.notice",
+  "뉴스": "mega.community.news",
   "자유게시판": "mega.community.free",
   "둘러보기": "footer.browse",
   "홈": "common.home",
