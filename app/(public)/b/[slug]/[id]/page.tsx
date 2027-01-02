@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 import { AccessDeniedPage } from "@/components/errors/access-denied-page"
 import { ArticleEditPanel } from "@/components/board/article-edit-panel"
 import { ArticleReader } from "@/components/board/article-reader"
+import { NewsBriefing } from "@/components/board/news-briefing"
 import { PostPager } from "@/components/board/post-pager"
 import { PublicPostForm } from "@/components/board/public-post-form"
 import { NoticePopupToggle } from "@/components/board/notice-popup-toggle"
@@ -18,6 +19,7 @@ import { currentViewer } from "@/lib/boards/access"
 import { commentRoleFor } from "@/lib/boards/permissions"
 import { getBoardBySlug, getBoardPost, listBoardPosts } from "@/lib/boards/public"
 import { isSystemBoard } from "@/lib/boards/system"
+import { getT } from "@/lib/i18n/dictionary"
 import { findNeighbors } from "@/lib/posts/neighbors"
 import type { Board, BoardPost } from "@/types/board"
 import { ShareButton } from "@/components/share/share-button"
@@ -49,6 +51,7 @@ export default async function PublicBoardPostPage(
   ])
   if (!board || !board.is_active || isSystemBoard(board) || !post || post.board_id !== board.id) notFound()
 
+  const { t } = await getT()
   const { role, isOwner, userId } = viewer
   if (!roleAtLeast(role, board.view_role)) return <AccessDeniedPage role={role} />
 
@@ -70,7 +73,11 @@ export default async function PublicBoardPostPage(
         <NeighborsPager board={board} post={post} listHref={listHref} className="mb-0 mt-6" />
       </Suspense>
       <div className="mt-8">
-        <RichContent content={post.content} variant="article" />
+        {isNewsBoard(board) ? (
+          <NewsBriefing content={post.content} sectionsLabel={t("article.newsSections")} />
+        ) : (
+          <RichContent content={post.content} variant="article" />
+        )}
       </div>
     </>
   )

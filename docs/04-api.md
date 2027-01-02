@@ -150,6 +150,16 @@ Vercel Cron. `Authorization: Bearer CRON_SECRET`. Auth·DB ping 후 `devdeck.sup
 
 한도: 인증 실패 IP당 15분 20회, 성공 IP당 1시간 30회, 전체 1시간 60회.
 
+**카드 화면 형식:** 본문이 아래 꼴이면 글 화면이 구역별 카드로 바뀐다(`lib/news/briefing.ts`). 꼴이 다르면 일반 본문으로 보인다. 썸네일은 선택이고 `https` 주소만 쓴다.
+
+```md
+오늘 날씨: 한두 문장
+
+대한민국 실시간 뉴스 TOP 10
+
+1. ![](https://이미지주소) [기사 제목](https://기사주소) — 한 문장 요약 (언론사, 1월 1일 09:32)
+```
+
 ### 1.4 관리자 헬스체크
 
 세션 + Owner만.
