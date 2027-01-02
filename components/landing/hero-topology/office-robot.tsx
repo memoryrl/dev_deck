@@ -18,8 +18,16 @@ export const ROBOT_COLORS: Record<DeskKind, { main: string; dark: string; eye: s
   admin: { main: "#e39a3b", dark: "#b06f1f", eye: "#ffe08a" },
 }
 
-/** sit: 앉아서 일하기, point: 앉아서 화면 가리키기, wave: 인사, guide: 앉아서 관객에게 설명하기, 나머지는 안내(escort) 동작 */
-export type RobotPose = "sit" | "point" | "wave" | "guide" | "hop" | "walk" | "run" | "stand" | "search"
+export const DESK_KINDS: DeskKind[] = ["prompt", "career", "games", "community", "admin"]
+
+/** 예전 피부 번호(0, 1, 2…)를 홈 사무실 로봇 종류로 돌린다 */
+export function kindForIndex(index: number): DeskKind {
+  const n = DESK_KINDS.length
+  return DESK_KINDS[((index % n) + n) % n]
+}
+
+/** sit: 앉아서 일하기, point: 앉아서 화면 가리키기, wave: 인사, guide: 앉아서 관객에게 설명하기, 나머지는 안내(escort)·시상·회의 동작 */
+export type RobotPose = "sit" | "point" | "wave" | "guide" | "hop" | "walk" | "run" | "stand" | "search" | "idle" | "clap" | "nod" | "thumbs"
 
 const HIP_Y = 0.46
 const JOINT = "#eef0f4"
@@ -97,7 +105,15 @@ type PoseTarget = {
 const SIT: [Joint, Joint] = [[1.45, -1.35], [1.45, -1.35]]
 const STAND: [Joint, Joint] = [[0, 0], [0, 0]]
 
-function poseTarget(pose: RobotPose, kind: DeskKind, t: number, typing: number, restHead: number): PoseTarget {
+function poseTarget(
+  pose: RobotPose,
+  kind: DeskKind,
+  t: number,
+  typing: number,
+  restHead: number,
+  standing: boolean,
+  phase: number
+): PoseTarget {
   if (pose === "walk" || pose === "run") {
     const speed = pose === "run" ? 13 : 9.5
     const swing = Math.sin(t * speed)
@@ -126,9 +142,11 @@ function poseTarget(pose: RobotPose, kind: DeskKind, t: number, typing: number, 
       lean: 0.18,
     }
   }
-  const [legL, legR] = pose === "stand" ? STAND : SIT
+  const upright = standing || pose === "stand" || pose === "idle" || pose === "clap" || pose === "nod" || pose === "thumbs"
+  const [legL, legR] = upright ? STAND : SIT
+  const headRest = upright ? 0 : restHead
   if (pose === "wave") {
-    return { armL: [0.75, 0.05, 0.9], armR: [0.1, 2.35 + Math.sin(t * 10) * 0.28, 0.25], legL, legR, headYaw: restHead, headPitch: 0, lean: 0 }
+    return { armL: [0.75, 0.05, 0.9], armR: [0.1, 2.35 + Math.sin(t * 10) * 0.28, 0.25], legL, legR, headYaw: headRest, headPitch: 0, lean: 0 }
   }
   if (pose === "guide") {
     // 한 손을 펴서 권하고, 이따금 고개를 끄덕인다
@@ -144,10 +162,46 @@ function poseTarget(pose: RobotPose, kind: DeskKind, t: number, typing: number, 
     }
   }
   if (pose === "point") {
-    return { armL: [0.55, 0, 1.05], armR: [1.75, -0.35, 0.05], legL, legR, headYaw: restHead, headPitch: 0, lean: 0.02 }
+    return { armL: [0.55, 0, 1.05], armR: [1.75, -0.35, 0.05], legL, legR, headYaw: headRest, headPitch: 0, lean: 0.02 }
   }
-  if (pose === "stand") {
-    return { armL: [0, 0.12, 0.2], armR: [0, 0.12, 0.2], legL, legR, headYaw: 0, headPitch: 0, lean: 0 }
+  if (pose === "clap") {
+    const beat = Math.sin(t * 13 + phase)
+    const close = (beat + 1) * 0.5
+    return {
+      armL: [1.05, 0.18 + close * 0.42, 1.28 + close * 0.12],
+      armR: [1.05, 0.18 + close * 0.42, 1.28 + close * 0.12],
+      legL,
+      legR,
+      headYaw: 0,
+      headPitch: 0.04,
+      lean: 0.04,
+    }
+  }
+  if (pose === "nod") {
+    return {
+      armL: [0.12, 0.16, 0.28],
+      armR: [0.12, 0.16, 0.28],
+      legL,
+      legR,
+      headYaw: 0,
+      headPitch: 0.08 + Math.max(0, Math.sin(t * 5.2)) ** 2 * 0.28,
+      lean: 0.02,
+    }
+  }
+  if (pose === "thumbs") {
+    return {
+      armL: [0.1, 0.14, 0.22],
+      armR: [0.15, 1.55, 0.08],
+      legL,
+      legR,
+      headYaw: 0,
+      headPitch: -0.06,
+      lean: 0,
+    }
+  }
+  if (pose === "stand" || pose === "idle") {
+    const sway = Math.sin(t * 0.9 + phase) * 0.04
+    return { armL: [sway, 0.12, 0.2], armR: [-sway, 0.12, 0.2], legL, legR, headYaw: 0, headPitch: 0, lean: 0 }
   }
   // sit
   if (kind === "games") {
@@ -167,7 +221,9 @@ export function OfficeRobot({
   focused = false,
   phase = 0,
   calm = false,
+  standing = false,
   lookYaw,
+  lookPitch,
 }: {
   kind: DeskKind
   pose: RobotPose
@@ -177,8 +233,12 @@ export function OfficeRobot({
   phase?: number
   /** 모션 감소 설정이면 대기 동작을 멈춘다 */
   calm?: boolean
+  /** 서서 인사·대기할 때 앉은 다리 대신 선 다리를 쓴다 */
+  standing?: boolean
   /** 선택됐을 때 카메라를 보기 위한 고개 각도(로컬) */
   lookYaw?: MutableRefObject<number | null>
+  /** 로그인 화면처럼 포인터를 따라 고개를 숙이거나 들 때 */
+  lookPitch?: MutableRefObject<number | null>
 }) {
   const parts = useMemo(() => buildRobot(kind), [kind])
   const body = useRef<Group>(null)
@@ -202,7 +262,7 @@ export function OfficeRobot({
     const typing = !calm && cycle < 2.1 ? Math.sin((cycle / 2.1) * Math.PI) : 0
     const blink = !calm && (t * 0.65 + phase * 0.9) % 3.6 > 3.48 ? 0.12 : 1
 
-    const target = poseTarget(pose, kind, calm ? 0 : t, focused ? 0 : typing, REST_HEAD)
+    const target = poseTarget(pose, kind, calm ? 0 : t, focused ? 0 : typing, REST_HEAD, standing, phase)
     if (pose === "sit" && focused) {
       target.headYaw -= FOCUS_TURN
       if (kind === "prompt") {
@@ -210,13 +270,23 @@ export function OfficeRobot({
         target.armR = [1.0, 0.35, 1.15]
       }
     }
-    if ((pose === "point" || pose === "wave") && lookYaw?.current != null) {
+    const canLook =
+      pose === "point" ||
+      pose === "wave" ||
+      pose === "idle" ||
+      pose === "stand" ||
+      pose === "clap" ||
+      pose === "nod" ||
+      pose === "thumbs"
+    if (canLook && lookYaw?.current != null) {
       target.headYaw = lookYaw.current
       // 위에서 내려다보는 관객과 눈을 맞추도록 살짝 올려다본다
-      target.headPitch = -0.16
+      target.headPitch = lookPitch?.current ?? -0.16
+    } else if (canLook && lookPitch?.current != null) {
+      target.headPitch = lookPitch.current
     }
     // 앉아 일할 때도 숨 쉬듯 고개를 천천히 돌린다
-    if (!calm && (pose === "sit" || pose === "point") && lookYaw?.current == null) {
+    if (!calm && (pose === "sit" || pose === "point" || pose === "idle") && lookYaw?.current == null) {
       target.headYaw += Math.sin(t * 0.42 + phase * 1.15) * 0.16
       target.headPitch += Math.sin(t * 0.58 + phase) * 0.06
     }

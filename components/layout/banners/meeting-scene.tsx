@@ -5,14 +5,13 @@ import { useFrame, useThree } from "@react-three/fiber"
 import { Canvas } from "@/components/three/canvas"
 import { ContactShadows, Html, OrbitControls } from "@react-three/drei"
 import { CanvasTexture, SRGBColorSpace, type Mesh } from "three"
-import { IDLE_CLIP, GREET_CLIP, RobotModel, skinFor } from "@/components/landing/hero-topology/topology-robot"
+import { OfficeRobot, ROBOT_COLORS, kindForIndex, type RobotPose } from "@/components/landing/hero-topology/office-robot"
 import type { BannerTeam } from "@/lib/menus/banner-team"
 
 // 제목 배너 스타일 3 — 해당 메뉴의 팀장 로봇과 하위 메뉴 팀원 로봇들이 회의 테이블에 둘러서서 돌아가며 말하는 장면.
-// 로봇 모델·피부색은 홈 토폴로지(topology-robot)를 그대로 재사용한다.
-const YES_CLIP = "RobotArmature|Robot_Yes"
-const THUMBS_CLIP = "RobotArmature|Robot_ThumbsUp"
+// 로봇 모델·색은 홈 사무실(office-robot)을 그대로 재사용한다.
 const TURN_MS = 2800
+const ROBOT_SCALE = 0.78
 
 type Vec3 = [number, number, number]
 // 팀장은 테이블 남쪽(카메라 쪽)에서 북쪽(화이트보드)을 바라본다 → 화면에서는 팀장의 뒷모습이 앞에 크게 보인다.
@@ -51,7 +50,7 @@ function useGlowTexture() {
 
 function Bubble({ text }: { text: string }) {
   return (
-    <Html position={[0, 1.85, 0]} center zIndexRange={[20, 0]} className="pointer-events-none select-none">
+    <Html position={[0, 1.48, 0]} center zIndexRange={[20, 0]} className="pointer-events-none select-none">
       <div className="relative w-max max-w-[8.5rem] animate-in fade-in zoom-in-50 duration-300">
         <p className="m-0 rounded-2xl rounded-bl-md border-2 border-foreground bg-[#fffdf8] px-2.5 py-1.5 text-[11px] font-extrabold leading-snug tracking-tight text-[#241a14] shadow-[3px_3px_0_hsl(var(--foreground))] [word-break:keep-all]">
           {text}
@@ -99,16 +98,17 @@ function Chip({ text, color, leader }: { text: string; color?: string; leader?: 
   )
 }
 
-function Robot({ pos, skin, clip, speech, tag, leader = false }: { pos: Vec3; skin: number; clip: string; speech: string | null; tag: string; leader?: boolean }) {
-  const color = skinFor(skin).main
+function Robot({ pos, skin, pose, speech, tag, leader = false }: { pos: Vec3; skin: number; pose: RobotPose; speech: string | null; tag: string; leader?: boolean }) {
+  const kind = kindForIndex(skin)
+  const color = ROBOT_COLORS[kind].main
   return (
     <group position={pos} rotation={[0, yawToCenter(pos), 0]}>
       {leader ? <LeaderSpot color={color} /> : null}
       {/* 팀장은 조금 더 크게, 팀원은 살짝 작게 — 위계가 한눈에 보이게 */}
-      <group scale={leader ? 1.12 : 0.92}>
-        <RobotModel skin={skinFor(skin)} clip={clip} />
-        {speech ? <Bubble text={speech} /> : null}
+      <group scale={(leader ? 1.12 : 0.92) * ROBOT_SCALE}>
+        <OfficeRobot kind={kind} pose={pose} standing phase={skin} />
       </group>
+      {speech ? <Bubble text={speech} /> : null}
       <Chip text={tag} color={color} leader={leader} />
     </group>
   )
@@ -142,7 +142,7 @@ function Room({ team, animate }: { team: BannerTeam; animate: boolean }) {
   const wood = "#a97c50"
   const board = "#efe5d3"
   // 의자가 없으니 팀장은 서서 말한다 — 말할 차례에만 손을 흔든다.
-  const leaderClip = turn === 0 ? GREET_CLIP : IDLE_CLIP
+  const leaderPose: RobotPose = turn === 0 ? "wave" : "idle"
 
   return (
     <>
@@ -172,12 +172,12 @@ function Room({ team, animate }: { team: BannerTeam; animate: boolean }) {
         {seats.map((m, i) => (
           <mesh key={i} position={[-1.1 + i * 0.75, 0.25 - (i % 2) * 0.4, 0.05]} rotation={[0, 0, (i % 2 ? 1 : -1) * 0.06]}>
             <boxGeometry args={[0.5, 0.5, 0.02]} />
-            <meshStandardMaterial color={skinFor(m.skin).main} />
+            <meshStandardMaterial color={ROBOT_COLORS[kindForIndex(m.skin)].main} />
           </mesh>
         ))}
         <mesh position={[0.9, -0.45, 0.04]}>
           <boxGeometry args={[1.1, 0.04, 0.01]} />
-          <meshStandardMaterial color={skinFor(team.leader.skin).main} />
+          <meshStandardMaterial color={ROBOT_COLORS[kindForIndex(team.leader.skin)].main} />
         </mesh>
       </group>
 
@@ -211,10 +211,10 @@ function Room({ team, animate }: { team: BannerTeam; animate: boolean }) {
       </group>
 
       {/* 로봇들 — 팀장은 회의 시작 때 손을 흔들고, 팀원은 말할 차례에 끄덕이거나 엄지를 든다 */}
-      <Robot leader pos={LEADER_SLOT} skin={team.leader.skin} clip={leaderClip} speech={turn === 0 ? team.leader.speech : null} tag={team.leader.tag} />
+      <Robot leader pos={LEADER_SLOT} skin={team.leader.skin} pose={leaderPose} speech={turn === 0 ? team.leader.speech : null} tag={team.leader.tag} />
       {seats.map((m, i) => {
         const speaking = turn === i + 1
-        return <Robot key={i} pos={MEMBER_SLOTS[i]} skin={m.skin} clip={speaking ? (i % 2 ? THUMBS_CLIP : YES_CLIP) : IDLE_CLIP} speech={speaking ? m.speech : null} tag={m.tag} />
+        return <Robot key={i} pos={MEMBER_SLOTS[i]} skin={m.skin} pose={speaking ? (i % 2 ? "thumbs" : "nod") : "idle"} speech={speaking ? m.speech : null} tag={m.tag} />
       })}
     </>
   )
