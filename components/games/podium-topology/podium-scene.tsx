@@ -6,7 +6,7 @@ import { Canvas } from "@/components/three/canvas"
 import { Html, OrbitControls } from "@react-three/drei"
 import { useRouter } from "next/navigation"
 import * as THREE from "three"
-import { TopologyRobot } from "@/components/landing/hero-topology/topology-robot"
+import { OfficeRobot, kindForIndex } from "@/components/landing/hero-topology/office-robot"
 import { TOPOLOGY_PALETTE, useTopologyDark } from "@/components/landing/hero-topology/topology-theme"
 import { SteamCover } from "@/components/steam/steam-cover"
 import { steamCoverSources } from "@/lib/steam/images"
@@ -49,10 +49,12 @@ function useDocumentVisible() {
   return visible
 }
 
+const ROBOT_SCALE = 0.64
+
 function Medal({ rank }: { rank: 1 | 2 | 3 }) {
   const { metal, ribbon } = MEDAL[rank]
   return (
-    <group position={[0, 0.58, 0.12]}>
+    <group position={[0, 0.48, -0.18]}>
       <mesh position={[-0.045, 0.08, 0]} rotation={[0.28, 0, 0.24]}>
         <boxGeometry args={[0.038, 0.2, 0.012]} />
         <meshStandardMaterial color={ribbon} roughness={0.45} />
@@ -77,7 +79,7 @@ function RankBadge({ rank, appId, headerImageUrl }: { rank: number; appId: numbe
   const medal = rank <= 3 ? MEDAL[rank as 1 | 2 | 3] : null
   return (
     <Html
-      position={[0, 1.5, 0]}
+      position={[0, 2.55, 0]}
       center
       occlude={false}
       zIndexRange={[40, 0]}
@@ -162,8 +164,9 @@ function RankedRobot({
   skinIndex: number
 }) {
   const router = useRouter()
-  const yaw = facePodium ? Math.PI / 2 : 0
+  const yaw = facePodium ? Math.PI / 2 : Math.PI
   const medalRank = entry.rank <= 3 ? (entry.rank as 1 | 2 | 3) : null
+  const kind = kindForIndex(skinIndex)
 
   useEffect(() => {
     return () => {
@@ -186,16 +189,14 @@ function RankedRobot({
         router.push(`/games/${entry.appId}`)
       }}
     >
-      <TopologyRobot
-        skinIndex={skinIndex}
-        active={celebrate}
-        hovered={false}
-        showSpeech={false}
-        clap={!medalRank}
-        clapPhase={entry.rank * 0.73}
-        guideTitle={`${entry.rank}. ${entry.name}`}
-        guideDescription={entry.playtimeLabel}
-      />
+      <group scale={ROBOT_SCALE}>
+        <OfficeRobot
+          kind={kind}
+          pose={celebrate ? "hop" : "clap"}
+          standing
+          phase={entry.rank * 0.73}
+        />
+      </group>
       {medalRank ? <Medal rank={medalRank} /> : null}
       <RankBadge rank={entry.rank} appId={entry.appId} headerImageUrl={entry.headerImageUrl} />
     </group>
