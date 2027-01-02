@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { currentViewer } from "@/lib/boards/access"
 import { plainTextFromContent } from "@/lib/content"
 import { findNeighbors } from "@/lib/posts/neighbors"
+import { extractLiveCode } from "@/lib/embeds/live-code"
 import { resolveResultEmbed } from "@/lib/embeds/result-preview"
 import { getPublicPromptById, listPublicPrompts } from "@/lib/prompts/public"
 import type { Prompt } from "@/types/prompt"
@@ -58,6 +59,7 @@ export default async function PublicPromptPage(
 }
 
 function PromptArticle({ prompt, canShare = false }: { prompt: Prompt; canShare?: boolean }) {
+  const liveCode = extractLiveCode(prompt.content)
   return (
     <>
       <PageTitleBanner
@@ -86,9 +88,9 @@ function PromptArticle({ prompt, canShare = false }: { prompt: Prompt; canShare?
       </div>
       <section className="mt-8">
         <p className="text-sm font-semibold text-muted-foreground">예상 결과물</p>
-        {prompt.result_html?.trim() ? (
+        {prompt.result_html?.trim() || liveCode ? (
           <Suspense fallback={<Skeleton className="mt-4 h-48 w-full rounded-xl" />}>
-            <ResultPreviewSection html={prompt.result_html} />
+            <ResultPreviewSection html={prompt.result_html} liveCode={liveCode} />
           </Suspense>
         ) : (
           <EmptyPlaceholder className="mt-4">아직 등록된 결과물이 없습니다.</EmptyPlaceholder>
@@ -99,9 +101,9 @@ function PromptArticle({ prompt, canShare = false }: { prompt: Prompt; canShare?
   )
 }
 
-async function ResultPreviewSection({ html }: { html: string }) {
+async function ResultPreviewSection({ html, liveCode }: { html: string; liveCode: string | null }) {
   const embed = await resolveResultEmbed(html)
-  return <ResultPreview html={html} embed={embed} />
+  return <ResultPreview html={html} embed={embed} liveCode={liveCode} />
 }
 
 async function NeighborsPager({ prompt, placement, className }: { prompt: Prompt; placement?: "bottom"; className?: string }) {

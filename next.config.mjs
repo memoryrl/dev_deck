@@ -13,6 +13,17 @@ const SECURITY_HEADERS = [
   },
 ]
 
+// 프롬프트 결과물 실행 화면. 본문 코드를 그대로 돌리므로 주소를 직접 열어도
+// 사이트와 분리된 origin에서만 돌고(sandbox) 외부 통신은 하지 못하게 막는다.
+const LIVE_HEADERS = [
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  {
+    key: "Content-Security-Policy",
+    value:
+      "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  },
+]
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
@@ -30,7 +41,10 @@ const nextConfig = {
     ],
   },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }]
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/live/:path*", headers: LIVE_HEADERS },
+    ]
   },
 }
 

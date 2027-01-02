@@ -16,7 +16,7 @@ function buildCsp(nonce: string) {
     "img-src 'self' https: data: blob:",
     "font-src 'self'",
     `connect-src 'self'${supabaseUrl ? ` ${supabaseUrl}` : ""} https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://analytics.google.com`,
-    "frame-src https://cdn.21st.dev https://my.spline.design",
+    "frame-src 'self' https://cdn.21st.dev https://my.spline.design",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -60,6 +60,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!live/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 }

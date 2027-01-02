@@ -5,6 +5,7 @@ import { PromptBodyToggle } from "@/components/prompts/prompt-body-toggle"
 import { ResultPreview } from "@/components/prompts/result-preview"
 import { Badge } from "@/components/ui/badge"
 import { StarRating } from "@/components/ui/star-rating"
+import { extractLiveCode } from "@/lib/embeds/live-code"
 import { resolveResultEmbed } from "@/lib/embeds/result-preview"
 import { formatBoardDateTime, formatPeriod } from "@/lib/i18n/format"
 import { getT } from "@/lib/i18n/dictionary"
@@ -59,6 +60,7 @@ async function Body({ target }: { target: SharedTarget }) {
 
     case "prompt": {
       const embed = target.resultHtml.trim() ? await resolveResultEmbed(target.resultHtml) : null
+      const liveCode = extractLiveCode(target.content)
       return (
         <>
           <div className="flex flex-wrap gap-2">
@@ -71,10 +73,10 @@ async function Body({ target }: { target: SharedTarget }) {
                 </Badge>
               ))}
           </div>
-          {target.resultHtml.trim() ? (
+          {target.resultHtml.trim() || liveCode ? (
             <section className="mt-8">
               <p className="text-sm font-semibold text-muted-foreground">{t("share.view.promptResult")}</p>
-              <ResultPreview html={target.resultHtml} embed={embed} />
+              <ResultPreview html={target.resultHtml} embed={embed} liveCode={liveCode} />
             </section>
           ) : null}
           <PromptBodyToggle content={target.content} />

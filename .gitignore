@@ -21,3 +21,6 @@ next-env.d.ts
 
 # repomix 출력물
 .repomix/
+
+# predev/prebuild가 설치된 React로 만든다
+/public/live/

@@ -1,7 +1,16 @@
 import { RichContent } from "@/components/editor/rich-content"
+import { LivePreview } from "@/components/prompts/live-preview"
 import type { ResultEmbed } from "@/lib/embeds/result-preview"
 
-export function ResultPreview({ html, embed }: { html: string; embed: ResultEmbed | null }) {
+export function ResultPreview({
+  html,
+  embed,
+  liveCode = null,
+}: {
+  html: string
+  embed: ResultEmbed | null
+  liveCode?: string | null
+}) {
   if (embed) {
     return (
       <div className="mt-4 overflow-hidden rounded-2xl border bg-card">
@@ -25,9 +34,11 @@ export function ResultPreview({ html, embed }: { html: string; embed: ResultEmbe
     )
   }
 
-  return (
+  const still = html.trim() ? (
     <div className="mt-4 overflow-hidden rounded-2xl border bg-card p-4 md:p-6">
       <RichContent content={html} />
     </div>
-  )
+  ) : null
+
+  return liveCode ? <LivePreview code={liveCode}>{still}</LivePreview> : still
 }

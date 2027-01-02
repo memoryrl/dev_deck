@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07",
+  "generatedAt": "2027-01-02",
   "frontend": [
     {
       "name": "@base-ui/react",
@@ -164,6 +164,11 @@
     {
       "name": "rehype-sanitize",
       "version": "6.0.0",
+      "license": "MIT"
+    },
+    {
+      "name": "sucrase",
+      "version": "3.35.1",
       "license": "MIT"
     },
     {
